@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>AgentPulse</string>
+    <key>CFBundleIdentifier</key><string>local.agentpulse.monitor</string>
+    <key>CFBundleDisplayName</key><string>AgentPulse</string>
+    <key>CFBundleName</key><string>AgentPulse</string>
+    <key>CFBundleIconFile</key><string>AgentPulse.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.9.0</string>
+    <key>CFBundleVersion</key><string>21</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Look for computers advertising Remote Login or Screen Sharing when you search nearby.</string>
+    <key>NSBonjourServices</key><array><string>_ssh._tcp</string><string>_rfb._tcp</string></array>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>

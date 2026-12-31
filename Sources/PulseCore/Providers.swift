@@ -1,0 +1,117 @@
+import Foundation
+
+struct ClaudeEntry: Decodable {
+    let sessionId: String?
+    let id: String?
+    let pid: Int?
+    let cwd: String?
+    let name: String?
+    let state: String?
+    let status: String?
+
+    var key: String? { sessionId ?? id ?? pid.map { "pid-\($0)" } }
+    var phase: Phase? {
+        if state == "blocked" || status == "waiting" { return .input }
+        if state == "working" || status == "busy" { return .working }
+        if state == "failed" { return .failed }
+        if state == "stopped" { return .interrupted }
+        if state == "done" || status == "idle" { return .completed }
+        return nil
+    }
+}
+
+struct ClaudeReader {
+    private var known: [String: Session] = [:]
+    private var cli: String? {
+        [Local.home.path + "/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    mutating func poll(now: Date) throws -> [Session] {
+        guard let cli else { throw ReadError.unavailable }
+        let data = try Local.command(URL(fileURLWithPath: cli), ["agents", "--json", "--all"])
+        return sessions(try JSONDecoder().decode([ClaudeEntry].self, from: data), now: now)
+    }
+
+    mutating func sessions(_ items: [ClaudeEntry], now: Date) -> [Session] {
+        var next = known.filter { !$0.value.phase.ongoing && now.timeIntervalSince($0.value.updated) < Activity.recent }
+        for item in items {
+            guard let key = item.key, let phase = item.phase else { continue }
+            // Claude supplies a process start, not a turn start. Only show finishes
+            // observed after active work, never a whole history of idle shells.
+            guard phase.ongoing || known[key]?.phase.ongoing == true else { continue }
+            next[key] = Session(.claude, key, project: projectName(item.cwd),
+                                name: item.name ?? "Session " + String(key.prefix(8)),
+                                phase: phase, updated: now)
+        }
+        known = next
+        return Array(known.values)
+    }
+}
+
+private func projectName(_ cwd: String?) -> String {
+    guard let cwd, !cwd.isEmpty else { return "Local project" }
+    return (cwd as NSString).lastPathComponent
+}
+
+struct CodexReader {
+    static func rows(dir: URL, now: Date) throws -> [Session] {
+        var threads: [String: (String, String)] = [:]
+        try Database.read(dir.appendingPathComponent("state_5.sqlite")) { db in
+            try db.rows("""
+                SELECT id,cwd,name FROM threads WHERE archived=0 AND agent_role IS NULL
+                AND attached_thread_parent_id IS NULL AND source IN ('cli','vscode','exec')
+                AND lower(coalesce(originator,'')) NOT LIKE 't3%'
+                """) { row in
+                guard let id = row[0] else { return }
+                threads[id] = (projectName(row[1]), row[2] ?? "Session " + String(id.prefix(8)))
+            }
+        }
+        guard !threads.isEmpty else { return [] }
+        var result: [Session] = []
+        try Database.read(dir.appendingPathComponent("thread_history_1.sqlite")) { db in
+            // Lookup by id uses the thread_turns_page index, never the item or rollout tables.
+            for (id, info) in threads where UUID(uuidString: id) != nil {
+                try db.rows("""
+                    SELECT turn_id,status,started_at,completed_at FROM thread_turns
+                    WHERE thread_id='\(id)' ORDER BY rollout_ordinal DESC LIMIT 1
+                    """) { row in
+                    let start = row[2].flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
+                    let end = row[3].flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
+                    let phase: Phase
+                    switch row[1] {
+                    case "inProgress": phase = .working
+                    case "completed": phase = .completed
+                    case "failed": phase = .failed
+                    case "interrupted": phase = .interrupted
+                    default: return
+                    }
+                    guard let stamp = phase.ongoing ? start : end, now.timeIntervalSince(stamp) < 21600 else { return }
+                    result.append(Session(.codex, id, run: row[0], project: info.0, name: info.1,
+                                          phase: phase, started: start, updated: stamp))
+                }
+            }
+        }
+        return result
+    }
+}
+
+public actor Monitor {
+    private var t3 = T3Reader()
+    private var claude = ClaudeReader()
+    private var activity = Activity()
+    public init() {}
+
+    public func read(force: Bool = false) -> (Snapshot, [Session]) {
+        let now = Date()
+        var issues: [Source: String] = [:], projects = 0, nativeIDs: Set<String> = []
+        var sessions = t3.poll(now: now, force: force, nativeIDs: &nativeIDs, projects: &projects, issues: &issues)
+        do { sessions += try claude.poll(now: now) }
+        catch { issues[.claude] = "Session list unavailable" }
+        do { sessions += try CodexReader.rows(dir: Local.home.appendingPathComponent(".codex"), now: now) }
+        catch { issues[.codex] = "Turn metadata unavailable" }
+        var result = activity.merge(sessions, nativeIDs: nativeIDs, issues: issues, now: now)
+        result.0.projects = projects
+        return result
+    }
+}

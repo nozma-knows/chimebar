@@ -1,0 +1,53 @@
+# AgentPulse
+
+Keep an eye on T3 Code, Claude Code and Codex from the macOS menu bar. See which sessions are working, which need a reply and which just finished. Click a session to reopen it or see the available ways to continue.
+
+<img src="docs/dashboard.png" width="392" alt="AgentPulse with demo sessions grouped by machine and status">
+
+## Build and try it
+
+You need macOS 14 or later, Xcode with command-line tools, Python 3 and Node.js 22.23.3 on the 22.x line or Node.js 24+. The build resolves [Sparkle](https://github.com/sparkle-project/Sparkle) and packages the collector with [ws](https://github.com/websockets/ws) from the lockfiles.
+
+```sh
+./scripts/build.sh
+open -g dist/AgentPulse.app
+```
+
+This produces a locally signed universal app. Quit any existing copy before replacing it. Local builds use manual updates. For a preview with sample data, quit the live app and run `open -g dist/AgentPulse.app --args --demo`. Demo mode skips account connection, agent discovery, external navigation and alerts.
+
+1. Open one supported agent and start a task. The setup guide checks which sources are available.
+2. Choose the floating pill or menu bar only. Choose **Use This Mac Only** to skip sign-in. Notifications and launch at login are optional.
+3. Click the menu bar logo to see the dashboard. Right-click for settings. Use **Display** to stack groups such as machine, project and status. The checkmark counts completed sessions over the last 15 minutes.
+4. Click a session to return to it. Support varies by provider. A remote link still requires access to the original workspace.
+
+## What's included
+
+This repository contains the Mac app, local monitoring, dashboard, alerts, portable collector and client-side sync and account code. Local monitoring works without an account. The optional AgentPulse hosted service handles sign-in, device approval, encrypted activity delivery and subscription access. Its server implementation and deployment tools are maintained separately. The hosted service is in private beta. Building the clients does not grant hosted access.
+
+| Source | What AgentPulse checks |
+| --- | --- |
+| T3 Code | Project and thread status from the CLI, plus the local index for run clocks, discovery and deduplication |
+| Claude Code | Active CLI sessions reported by `claude agents --json --all` |
+| Codex | Local thread and turn metadata in compatible SQLite indexes |
+
+The app does not query chat message tables. CLI output and session titles can contain private information. Timing and state depend on available metadata. A sleeping machine or a short turn between polls can leave gaps.
+
+## Add or manage a Linux workspace
+
+With an approved account, open **Manage Machines → Add or Manage VM** on a Mac with working SSH access. Select a destination, check the connection, install the collector and approve it from a trusted Mac. Autostart is optional. See the [collector guide](collector/README.md) for manual setup, removal and Linux requirements.
+
+The collector can check sources locally with `node agentpulse.mjs check`. Cross-machine monitoring needs a paired account. AgentPulse sends encrypted activity metadata, including session titles, projects, identifiers and status. The service sees device names, account and connection metadata. Approve only requests you initiated and compare both fingerprints. Keep pairing files and account credentials private.
+
+## Test and package
+
+```sh
+swift test
+(cd collector && npm ci --ignore-scripts && npm test)
+dist/AgentPulse.app/Contents/MacOS/AgentPulse --demo --smoke-test
+./scripts/build-dmg.sh
+./scripts/verify-dmg.sh
+```
+
+The disk image scripts require Python 3.9+ and install packaging tools in an isolated virtual environment. The app is ad hoc signed for development. Tests with the hosted service and Apple distribution credentials run separately.
+
+See [Contributing](CONTRIBUTING.md) for guidance on adding a provider or reporting a bug.

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 84" fill="none">
+  <title>AgentPulse</title>
+  <linearGradient id="mint" x1="30%" y1="0%" x2="82%" y2="100%">
+    <stop stop-color="#c7ffed"/>
+    <stop offset=".5" stop-color="#5cf5cc"/>
+    <stop offset="1" stop-color="#1fc4c7"/>
+  </linearGradient>
+  <path fill="url(#mint)" d="M0 84L37 12Q43 0 55 0H68L26 84ZM71 16L94 61C100 74 94 84 80 84H39L49 64H69L58 42Z"/>
+</svg>

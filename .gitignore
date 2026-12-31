@@ -1,0 +1,18 @@
+.build/
+.swiftpm/
+dist/
+.DS_Store
+node_modules/
+.wrangler/
+.dev.vars*
+.env
+.env.*
+*.agentpulse-key
+# Local pairings and release credentials
+sync.json
+collector.json
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision

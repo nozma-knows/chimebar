@@ -1,0 +1,9 @@
+{
+  "name": "agentpulse-collector",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "^22.23.3 || >=24" },
+  "scripts": { "test": "node test.mjs", "start": "node agentpulse.mjs start" },
+  "dependencies": { "ws": "8.23.4" }
+}

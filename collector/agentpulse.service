@@ -1,0 +1,15 @@
+[Unit]
+Description=AgentPulse activity collector
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/AgentPulse-Collector
+ExecStart=/usr/bin/node agentpulse.mjs start
+Restart=on-failure
+RestartSec=30
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
