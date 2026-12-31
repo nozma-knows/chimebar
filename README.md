@@ -51,3 +51,7 @@ dist/AgentPulse.app/Contents/MacOS/AgentPulse --demo --smoke-test
 The disk image scripts require Python 3.9+ and install packaging tools in an isolated virtual environment. The app is ad hoc signed for development. Tests with the hosted service and Apple distribution credentials run separately.
 
 See [Contributing](CONTRIBUTING.md) for guidance on adding a provider or reporting a bug.
+
+## License
+
+The AgentPulse Mac app and portable collector are licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. The hosted service and its server implementation are separate. Third-party components retain their own licenses.

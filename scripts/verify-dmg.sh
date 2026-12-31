@@ -17,4 +17,24 @@ app="$mount/AgentPulse.app"
 codesign --verify --deep --strict "$app"
 cmp "$app/Contents/Info.plist" "$out/AgentPulse.app/Contents/Info.plist"
 cmp "$app/Contents/MacOS/AgentPulse" "$out/AgentPulse.app/Contents/MacOS/AgentPulse"
+python3 - "$app/Contents/Resources" "$out" <<'PY'
+import base64, gzip, json, sys, zipfile
+from pathlib import Path
+resources, out = map(Path, sys.argv[1:])
+src = Path("open-core") if Path("open-core/LICENSE").exists() else Path(".")
+collector = json.loads(Path("collector/package.json").read_text())
+with gzip.open(resources / "Collector.gz") as payload:
+    files = json.load(payload)
+if collector.get("license") != "Apache-2.0" or not (resources / "Sparkle-LICENSE.txt").stat().st_size:
+    raise SystemExit("Missing package license")
+with zipfile.ZipFile(out / f"AgentPulse-Collector-{collector['version']}.zip") as archive:
+    for name, expected in [("LICENSE", (src / "LICENSE").read_bytes()),
+                           ("NOTICE", (src / "NOTICE").read_bytes()),
+                           ("node_modules/ws/LICENSE", (resources / "ws-LICENSE.txt").read_bytes())]:
+        if not expected or archive.read("AgentPulse-Collector/" + name) != expected or base64.b64decode(files[name]) != expected:
+            raise SystemExit("Collector license mismatch: " + name)
+        if "/" not in name and (resources / f"AgentPulse-{name}.txt").read_bytes() != expected:
+            raise SystemExit("Mac license mismatch: " + name)
+print("Verified licenses in the app, embedded collector and standalone ZIP")
+PY
 "$app/Contents/MacOS/AgentPulse" --demo --smoke-test

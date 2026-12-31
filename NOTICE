@@ -1,0 +1,7 @@
+AgentPulse Core
+Copyright 2026 AgentPulse contributors
+
+The Mac application and portable collector are licensed under the Apache
+License, Version 2.0. Third-party components retain their own licenses.
+The Mac bundle includes Sparkle's license and the collector includes the
+ws license under node_modules/ws/LICENSE.

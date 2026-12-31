@@ -4,7 +4,7 @@ Send local T3 Code, Claude Code and Codex status to your approved Macs. Run this
 
 ## Install from a Mac
 
-AgentPulse v0.7.0 includes collector v0.4.0. From a signed-in Mac with existing SSH access, use **Manage Machines… → Add or Manage VM…**. The [in-app guide](../README.md#add-or-manage-a-linux-workspace) describes checks, approval, updates and removal. Managed releases live under `~/.agentpulse/releases/`. The same commands below work from the managed version directory. Use the manual path if your SSH setup requires interactive login.
+AgentPulse v0.9.0 includes collector v0.4.1. From a signed-in Mac with existing SSH access, use **Manage Machines… → Add or Manage VM…**. The [in-app guide](../README.md#add-or-manage-a-linux-workspace) describes checks, approval, updates and removal. Managed releases live under `~/.agentpulse/releases/`. The same commands below work from the managed version directory. Use the manual path if your SSH setup requires interactive login.
 
 ## Connect a Linux VM
 
@@ -78,3 +78,7 @@ For automatic restarts on Linux systems with systemd, stop any detached instance
 - The collector never runs remote commands. To continue work, set up T3 Connect, Claude Remote Control, a trusted SSH route to Codex, or a private Screen Sharing connection separately. The collector does not install or configure those tools.
 
 Run `npm test` for offline fixtures, detached lifecycle and reversible startup tests on Unix and an authenticated loopback WebSocket test.
+
+## License
+
+The collector is licensed under Apache-2.0. The source repository and distribution ZIP include LICENSE and NOTICE. The bundled ws dependency retains its own license.
