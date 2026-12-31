@@ -20,7 +20,7 @@ enum GuideStep: Int, CaseIterable {
 
     var forward: String {
         switch self {
-        case .welcome: return "Get Started"
+        case .welcome: return "Check My Apps"
         case .ready: return "Open Dashboard"
         default: return "Continue"
         }

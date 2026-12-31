@@ -144,13 +144,13 @@ struct PreferencesView: View {
             VStack(spacing: 18) {
                 SetupPreview()
                 VStack(spacing: 8) {
-                    Text("Meet AgentPulse").font(.system(size: 26, weight: .semibold)).tracking(-0.8)
+                    Text("Your agents, at a glance").font(.system(size: 26, weight: .semibold)).tracking(-0.8)
                         .accessibilityAddTraits(.isHeader)
-                    Text("See what’s running, what needs you and what just finished.\nStart on this Mac without an account.")
+                    Text("Track T3 Code, Claude Code and Codex from your menu bar.\nLocal monitoring is free. No sign-in required.")
                         .multilineTextAlignment(.center).foregroundStyle(.secondary).font(.system(size: 14))
                         .lineSpacing(2)
                 }
-                Label("Click the example to try the floating pill", systemImage: "cursorarrow.click")
+                Label("Click the preview to collapse or expand it", systemImage: "cursorarrow.click")
                     .font(.callout).foregroundStyle(Color.pulseAccent)
             }
         case .sources:
@@ -239,11 +239,14 @@ struct PreferencesView: View {
     private func footer(_ step: GuideStep) -> some View {
         HStack {
             if step == .welcome {
-                Button("Skip Setup") { navigation.finish() }.buttonStyle(.plain).foregroundStyle(.secondary).clickable()
+                Button("Open Dashboard") { navigation.finish() }.buttonStyle(.plain).foregroundStyle(.secondary).clickable()
             } else {
                 Button { move(-1) } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.plain).clickable()
             }
             Spacer()
+            if step == .sources && setupStatus == .active {
+                Button("Open Dashboard") { navigation.finish() }.buttonStyle(.link)
+            }
             Button(forwardLabel(step)) { move(1) }
                 .keyboardShortcut(.defaultAction).buttonStyle(PulseAction(primary: true))
         }
@@ -346,12 +349,16 @@ struct PreferencesView: View {
                     .buttonStyle(PulseAction(primary: true))
             }
             Divider()
+            if controller.collectorAccess?.needsServiceMigration == true {
+                Text("This Mac is still connected to the earlier beta. Keep it signed in until you’re ready to pair all devices again.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if controller.pendingDevices > 0 {
                 Button("Review device request…") { controller.showAccount() }
             }
             Text(controller.signedIn
                  ? "To add a Mac, sign in there with the same account and approve it here."
-                 : "Sign in to sync activity. You approve each new device before it can join.")
+                 : "Cloud sync is optional. Sign in on both Macs, then compare the codes and approve the new Mac here. You can add Linux over SSH after sign-in.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             if controller.plan?.syncPaused == true {
                 Button("View AgentPulse Pro…") { navigation.select(.settings(.plan)) }
@@ -443,7 +450,8 @@ struct PreferencesView: View {
                 if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
                    Bundle.main.bundleURL.pathExtension == "app" {
                     Button { showUpdates.toggle() } label: {
-                        Label("AgentPulse " + version, systemImage: "arrow.triangle.2.circlepath")
+                        let suffix = (Bundle.main.object(forInfoDictionaryKey: "AgentPulsePrerelease") as? String).map { "-" + $0 } ?? ""
+                        Label("AgentPulse " + version + suffix, systemImage: "arrow.triangle.2.circlepath")
                             .font(.callout).foregroundStyle(.secondary)
                     }.buttonStyle(.plain).clickable().help("Software Updates")
                         .popover(isPresented: $showUpdates, arrowEdge: .top) {

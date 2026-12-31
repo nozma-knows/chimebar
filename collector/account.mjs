@@ -12,6 +12,7 @@ import {
 import { setTimeout as sleep } from 'node:timers/promises'
 
 export const origin = 'https://agentpulse-accounts.nozma-knows.workers.dev'
+const beta = 'https://agentpulse-accounts.nozma-knows.workers.dev'
 const valid = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{43}$/.test(s)
 const hash = (text) => createHash('sha256').update(text).digest()
 const random = () => randomBytes(32).toString('base64url')
@@ -37,11 +38,15 @@ export function login() {
   }
 }
 
-export function api(config, base = origin) {
+export function api(config, base) {
+  // Collectors before 0.4.2 only had beta credentials.
+  const issuedBy = config.issuedBy ?? beta
+  if (issuedBy !== beta && issuedBy !== origin) throw Error('Unknown account service.')
+  base ??= issuedBy
   if (
     !valid(config.account) ||
     !valid(config.token) ||
-    (base !== origin && !/^http:\/\/127\.0\.0\.1:\d+$/.test(base))
+    (base !== issuedBy && !/^http:\/\/127\.0\.0\.1:\d+$/.test(base))
   )
     throw Error('Invalid account settings.')
   const url = base + '/v2/' + config.account + '/'
@@ -86,7 +91,7 @@ export async function enroll(attempt, answer, name, waiting, base = origin) {
   const [account, code, ...extra] = answer.trim().split('.')
   if (!valid(account) || !valid(code) || extra.length)
     throw Error('Paste the complete one-time code from AgentPulse.')
-  const config = { account, token: attempt.token, device: randomUUID(), name }
+  const config = { account, token: attempt.token, device: randomUUID(), name, issuedBy: origin }
   const client = api(config, base)
   const initial = await client.post('enroll', {
     code,

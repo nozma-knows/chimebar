@@ -52,6 +52,10 @@ final class CollectorSetupModel: ObservableObject {
 
     func start(_ action: CollectorAction, controller: Controller) {
         guard busy == nil, let bundle, let account, account.deviceID == controller.collectorAccess?.deviceID else { return }
+        if action == .pair && account.needsServiceMigration {
+            error = "This Mac still uses the earlier beta. Move your Macs to the new service before pairing another workspace."
+            return
+        }
         if action == .check {
             host = host.trimmingCharacters(in: .whitespacesAndNewlines)
             if host.hasPrefix("ssh ") { host = String(host.dropFirst(4)) }

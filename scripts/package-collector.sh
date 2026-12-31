@@ -12,6 +12,20 @@ licenses=.
 if [[ -f open-core/LICENSE ]]; then licenses=open-core; fi
 cp "$licenses"/{LICENSE,NOTICE} "$stage/AgentPulse-Collector/"
 cd "$stage/AgentPulse-Collector"
+case "${AGENTPULSE_CHANNEL:-beta}" in
+  beta) ;;
+  production)
+    # Select the fixed production origin only for new enrollments.
+    node --input-type=module <<'JS'
+import {readFileSync, writeFileSync} from 'node:fs'
+const original = readFileSync('account.mjs', 'utf8')
+const staged = original.replace(/^export const origin = .+$/m, "export const origin = 'https://agentpulse-production.nozma-knows.workers.dev'")
+if (staged === original) throw Error('Missing collector origin')
+writeFileSync('account.mjs', staged)
+JS
+    ;;
+  *) echo "Unknown cloud channel" >&2; exit 1 ;;
+esac
 npm ci --ignore-scripts --omit=dev --no-fund --no-audit
 npm test
 if [[ -n "${AGENTPULSE_BUNDLE:-}" ]]; then

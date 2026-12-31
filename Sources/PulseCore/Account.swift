@@ -40,10 +40,21 @@ public struct AccountDevice: Identifiable, Decodable, Sendable {
 
 public struct AccountAccess: Sendable {
     #if !BILLING_SANDBOX
-    static let host = "agentpulse-accounts.nozma-knows.workers.dev"
+    static let betaHost = "agentpulse-accounts.nozma-knows.workers.dev"
+    static let productionHost = "agentpulse-production.nozma-knows.workers.dev"
+    static let host = Bundle.main.object(forInfoDictionaryKey: "AgentPulseProduction") as? Bool == true
+        ? productionHost : betaHost
     #endif
     let account: String
     let token: String
+    // A saved device credential belongs only to the server that issued it.
+    private(set) var serviceHost = Self.host
+    fileprivate mutating func restoreHost(_ candidate: String?) {
+        #if !BILLING_SANDBOX
+        if candidate == Self.betaHost { serviceHost = Self.betaHost }
+        #endif
+    }
+    public var needsServiceMigration: Bool { serviceHost != Self.host }
     public var deviceID: String { digest(token) }
     public var collectorAccountHash: String {
         SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -57,7 +68,7 @@ public struct AccountAccess: Sendable {
         guard valid(challenge) else { return nil }
         return URL(string: "https://\(host)/signin?collector=1&challenge=\(challenge)")
     }
-    var socket: URL { URL(string: "wss://\(Self.host)/v2/\(account)/sync")! }
+    var socket: URL { URL(string: "wss://\(serviceHost)/v2/\(account)/sync")! }
 
     static func valid(_ s: String) -> Bool {
         s.utf8.count == 43 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
@@ -65,7 +76,7 @@ public struct AccountAccess: Sendable {
 
     private static let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
     func post(_ route: String, _ body: [String:String] = [:]) async throws -> Data {
-        var origin = "https://" + Self.host
+        var origin = "https://" + serviceHost
         #if DEBUG
         if let fixture = ProcessInfo.processInfo.environment["AGENTPULSE_TEST_ORIGIN"],
            let url = URL(string: fixture), let port = url.port, fixture == "http://127.0.0.1:\(port)" {
@@ -123,7 +134,8 @@ public extension Pairing {
     var accountAccess: AccountAccess? {
         let parts = endpoint.path.split(separator: "/")
         guard parts.count == 3, AccountAccess.valid(String(parts[1])) else { return nil }
-        let access = AccountAccess(account: String(parts[1]), token: token)
+        var access = AccountAccess(account: String(parts[1]), token: token)
+        access.restoreHost(endpoint.host)
         return endpoint.absoluteString == access.socket.absoluteString ? access : nil
     }
 

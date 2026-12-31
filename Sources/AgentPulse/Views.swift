@@ -375,10 +375,12 @@ struct Dashboard: View {
         VStack(spacing: 8) {
             Image(systemName: snapshot.issues.isEmpty ? "moon.zzz" : "antenna.radiowaves.left.and.right.slash")
                 .foregroundStyle(snapshot.issues.isEmpty ? Color.mintPulse : Color.amberPulse).font(.system(size: 21))
-            Text(model.loading ? "Checking sessions…" : snapshot.issues.count == 3 ? "Sources offline" : "No recent activity")
+            Text(model.loading ? "Checking sessions…" : snapshot.issues.count == Source.allCases.count ? "No agents connected" : "No recent activity")
                 .font(.system(size: 14, weight: .medium))
             if !model.loading {
-                Text(model.menuOnly ? "New sessions appear here when work starts." : "The pill appears when an agent starts work.")
+                Text(snapshot.issues.count == Source.allCases.count
+                     ? "Start a task in T3 Code, Claude Code or Codex."
+                     : model.menuOnly ? "Start a task and look for the count in your menu bar." : "The pill appears when an agent starts work.")
                     .font(.system(size: 12)).foregroundStyle(Color.soft)
                 if !model.demo {
                     Button("Check sources…") { model.showSources() }

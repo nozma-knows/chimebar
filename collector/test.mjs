@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { claudeRows, codexRows, t3Row, select, reader, t3Runtime } from './sources.mjs'
 import { background, control, request, stopBackground } from './background.mjs'
-import { login, seal, api } from './account.mjs'
+import { login, seal, api, origin } from './account.mjs'
 
 const now = Date.now() / 1000
 const env = randomUUID()
@@ -146,6 +146,9 @@ const cfg = {
   token: attempt.token,
   key: key.toString('base64'),
 }
+assert.equal(new URL(api(cfg).endpoint).host, 'agentpulse-accounts.nozma-knows.workers.dev')
+assert.equal(new URL(api({ ...cfg, issuedBy: origin }).endpoint).host, new URL(origin).host)
+assert.throws(() => api({ ...cfg, issuedBy: 'https://other.example' }))
 let frames = 0
 const deadline = setTimeout(() => {
   console.error('Transport timeout')

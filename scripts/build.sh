@@ -33,6 +33,11 @@ ditto "$sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$fram
 cp "$sparkle/LICENSE" "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
 info="$bundle/Contents/Info.plist"
 cp Resources/Info.plist "$info"
+case "${AGENTPULSE_CHANNEL:-beta}" in
+  beta) ;;
+  production) plutil -insert AgentPulseProduction -bool YES "$info" ;;
+  *) echo "Unknown cloud channel" >&2; exit 1 ;;
+esac
 if [[ -n "$feed" ]]; then
   key="${AGENTPULSE_PUBLIC_UPDATE_KEY:?Supply the public Sparkle key for the configured feed}"
   [[ "$key" =~ ^[a-zA-Z0-9+/]{43}=$ ]] || { echo "Missing Sparkle public key" >&2; exit 1; }

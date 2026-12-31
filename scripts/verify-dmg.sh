@@ -18,7 +18,7 @@ codesign --verify --deep --strict "$app"
 cmp "$app/Contents/Info.plist" "$out/AgentPulse.app/Contents/Info.plist"
 cmp "$app/Contents/MacOS/AgentPulse" "$out/AgentPulse.app/Contents/MacOS/AgentPulse"
 python3 - "$app/Contents/Resources" "$out" <<'PY'
-import base64, gzip, json, sys, zipfile
+import base64, gzip, json, sys, zipfile, plistlib
 from pathlib import Path
 resources, out = map(Path, sys.argv[1:])
 src = Path("open-core") if Path("open-core/LICENSE").exists() else Path(".")
@@ -28,6 +28,11 @@ with gzip.open(resources / "Collector.gz") as payload:
 if collector.get("license") != "Apache-2.0" or not (resources / "Sparkle-LICENSE.txt").stat().st_size:
     raise SystemExit("Missing package license")
 with zipfile.ZipFile(out / f"AgentPulse-Collector-{collector['version']}.zip") as archive:
+    production = plistlib.loads((resources.parent / "Info.plist").read_bytes()).get("AgentPulseProduction", False)
+    host = "agentpulse-production" if production else "agentpulse-accounts"
+    account = archive.read("AgentPulse-Collector/account.mjs")
+    if account != base64.b64decode(files["account.mjs"]) or f"export const origin = 'https://{host}.nozma-knows.workers.dev'".encode() not in account:
+        raise SystemExit("Collector and Mac account channels differ")
     for name, expected in [("LICENSE", (src / "LICENSE").read_bytes()),
                            ("NOTICE", (src / "NOTICE").read_bytes()),
                            ("node_modules/ws/LICENSE", (resources / "ws-LICENSE.txt").read_bytes())]:

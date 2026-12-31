@@ -185,7 +185,7 @@ private struct AccountView: View {
                 PulseMark()
                 Text("AgentPulse").font(.headline)
                 Spacer()
-                Text("Account beta").foregroundStyle(.secondary).font(.callout)
+                Text("Account & Devices").foregroundStyle(.secondary).font(.callout)
             }
             switch model.step {
             case .ready:
@@ -195,7 +195,7 @@ private struct AccountView: View {
                 Text("Use your usual AgentPulse sign-in. This test is separate from your connected machines. Use only Stripe test payment details.")
                 #else
                 Text("Bring your Macs together").font(.title2.bold())
-                Text("Sign in on each Mac with the same account. Approve additional Macs from a device you trust.")
+                Text("Use the same account on both Macs. Compare the codes before approving a new device.")
                 Text("Your device name is visible to the account service. Session titles, projects, IDs, timing and status are encrypted on your Mac.")
                     .font(.callout).foregroundStyle(.secondary)
                 if model.replacingFile {

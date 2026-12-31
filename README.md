@@ -15,14 +15,14 @@ open -g dist/AgentPulse.app
 
 This produces a locally signed universal app. Quit any existing copy before replacing it. Local builds use manual updates. For a preview with sample data, quit the live app and run `open -g dist/AgentPulse.app --args --demo`. Demo mode skips account connection, agent discovery, external navigation and alerts.
 
-1. Open one supported agent and start a task. The setup guide checks which sources are available.
+1. Open one supported agent and start a task. Choose **Check My Apps** to see which sources are available, or **Open Dashboard** to start immediately.
 2. Choose the floating pill or menu bar only. Choose **Use This Mac Only** to skip sign-in. Notifications and launch at login are optional.
 3. Click the menu bar logo to see the dashboard. Right-click for settings. Use **Display** to stack groups such as machine, project and status. The checkmark counts completed sessions over the last 15 minutes.
 4. Click a session to return to it. Support varies by provider. A remote link still requires access to the original workspace.
 
 ## What's included
 
-This repository contains the Mac app, local monitoring, dashboard, alerts, portable collector and client-side sync and account code. Local monitoring works without an account. The optional AgentPulse hosted service handles sign-in, device approval, encrypted activity delivery and subscription access. Its server implementation and deployment tools are maintained separately. The hosted service is in private beta. Building the clients does not grant hosted access.
+This repository contains the Mac app, local monitoring, dashboard, alerts, portable collector and client-side sync and account code. Local monitoring works without an account. The optional AgentPulse hosted service handles sign-in, device approval, encrypted activity delivery and subscription access. Its server implementation and deployment tools are maintained separately. The hosted service is in private beta. Building the clients does not grant hosted access. The default builds use the beta service. Production packaging uses `AGENTPULSE_CHANNEL=production` for the app and collector. Existing beta pairings stay on their original service until you sign out and pair again.
 
 | Source | What AgentPulse checks |
 | --- | --- |
