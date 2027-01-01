@@ -98,7 +98,7 @@ struct SavedConnections: Codable {
     func show(row: Session? = nil, machines: Bool = false, host: UUID? = nil) {
         let panel =
             window ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        panel.title = machines ? "Machine Setup" : row == nil ? "AgentPulse Connections" : "Continue a session"
+        panel.title = machines ? "Machine Setup" : row == nil ? "Chimebar Connections" : "Continue a session"
         panel.isReleasedWhenClosed = false
         panel.contentView = NSHostingView(rootView: ConnectionsView(model: self, row: row, machines: machines, host: host))
         panel.setContentSize(NSSize(width: 508, height: 608))
@@ -187,7 +187,7 @@ private struct ConnectionsView: View {
     private func launch(_ command: String) {
         do {
             let file = FileManager.default.temporaryDirectory.appendingPathComponent(
-                "AgentPulse-" + UUID().uuidString + ".command")
+                "Chimebar-" + UUID().uuidString + ".command")
             let text =
                 "#!/bin/sh\n/bin/rm -f \"$0\"\nexport PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nexec "
                 + command + "\n"
@@ -342,7 +342,7 @@ private struct ConnectionsView: View {
         } else if let url = row.webLink {
             Button("Open thread in browser") { open(url) }
         } else {
-            Text("No T3 link received. Update AgentPulse on the host and check T3 Connect.")
+            Text("No T3 link received. Update Chimebar on the host and check T3 Connect.")
         }
         if let id = row.deviceID {
             Divider()

@@ -73,7 +73,7 @@ export async function background(path, script) {
     if (result) return result
     if (failure || child.exitCode !== null || child.signalCode) break
   }
-  throw Error('Background startup failed. Run node agentpulse.mjs start to see the error.')
+  throw Error('Background startup failed. Run node chimebar.mjs start to see the error.')
 }
 
 export async function stopBackground(path) {

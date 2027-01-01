@@ -1,4 +1,4 @@
-# Contributing to AgentPulse
+# Contributing to Chimebar
 
 A useful bug report includes the macOS version, provider version, steps to reproduce and expected vs. actual status. Use the demo or fictional session names in screenshots. Remove personal paths, account identifiers, machine names, pairing files, SSH settings and authentication material. Never post private credentials or sensitive security reports in public issues.
 

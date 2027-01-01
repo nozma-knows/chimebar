@@ -2,22 +2,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="${AGENTPULSE_DIST_DIR:-$PWD/dist}"
-app="$out/AgentPulse.app"
+app="$out/Chimebar.app"
 feed="${AGENTPULSE_FEED_URL:-}"
 identity="${AGENTPULSE_SIGN_IDENTITY:--}"
 if [[ -n "$feed" ]]; then
   python3 scripts/feed-url.py "$feed"
 fi
-swift build -c release --product AgentPulse --arch arm64 --arch x86_64
-bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/AgentPulse"
+swift build -c release --product Chimebar --arch arm64 --arch x86_64
+bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Chimebar"
 sparkle="$PWD/.build/artifacts/sparkle/Sparkle"
 mkdir -p "$out"
 work="$(mktemp -d "$out/.assemble.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
-bundle="$work/AgentPulse.app"
+bundle="$work/Chimebar.app"
 mkdir -p "$bundle/Contents/"{MacOS,Resources,Frameworks}
-./scripts/build-icon.sh "$bundle/Contents/Resources/AgentPulse.icns"
-exe="$bundle/Contents/MacOS/AgentPulse"
+./scripts/build-icon.sh "$bundle/Contents/Resources/Chimebar.icns"
+exe="$bundle/Contents/MacOS/Chimebar"
 install -m 755 "$bin" "$exe"
 # SwiftPM's development rpaths point into the checkout and the build toolchain.
 rpaths=()
@@ -62,8 +62,8 @@ for binary in "$exe" "$framework/Sparkle"; do
   archs=" $(lipo -archs "$binary") "
   [[ "$archs" == *" arm64 "* && "$archs" == *" x86_64 "* ]] || { echo "Missing universal slice in $binary" >&2; exit 1; }
 done
-ditto -c -k --sequesterRsrc --keepParent "$bundle" "$work/AgentPulse-macOS.zip"
+ditto -c -k --sequesterRsrc --keepParent "$bundle" "$work/Chimebar-macOS.zip"
 if [[ -e "$app" ]]; then mv "$app" "$work/previous.app"; fi
 mv "$bundle" "$app"
-mv "$work/AgentPulse-macOS.zip" "$out/"
+mv "$work/Chimebar-macOS.zip" "$out/"
 echo "Built $app"

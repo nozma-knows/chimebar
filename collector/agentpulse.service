@@ -1,10 +1,10 @@
 [Unit]
-Description=AgentPulse activity collector
+Description=Chimebar activity collector
 After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/AgentPulse-Collector
+WorkingDirectory=%h/Chimebar-Collector
 ExecStart=/usr/bin/node agentpulse.mjs start
 Restart=on-failure
 RestartSec=30

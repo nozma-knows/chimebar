@@ -27,10 +27,10 @@ final class DistributionTests: XCTestCase {
     }
 
     func testDiskImageAndTranslocatedAppsPromptForInstall() {
-        XCTAssertTrue(Distribution.needsInstall(path: "/Volumes/AgentPulse/AgentPulse.app", readOnly: true))
-        XCTAssertTrue(Distribution.needsInstall(path: "/tmp/AppTranslocation/id/d/AgentPulse.app", readOnly: false))
-        XCTAssertFalse(Distribution.needsInstall(path: "/Applications/AgentPulse.app", readOnly: false))
-        XCTAssertFalse(Distribution.needsInstall(path: "/Volumes/External/AgentPulse.app", readOnly: false))
+        XCTAssertTrue(Distribution.needsInstall(path: "/Volumes/Chimebar/Chimebar.app", readOnly: true))
+        XCTAssertTrue(Distribution.needsInstall(path: "/tmp/AppTranslocation/id/d/Chimebar.app", readOnly: false))
+        XCTAssertFalse(Distribution.needsInstall(path: "/Applications/Chimebar.app", readOnly: false))
+        XCTAssertFalse(Distribution.needsInstall(path: "/Volumes/External/Chimebar.app", readOnly: false))
     }
 
     func testSetupAdaptsToFirstSession() {

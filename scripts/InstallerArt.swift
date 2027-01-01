@@ -9,9 +9,9 @@ private struct InstallerArt: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
                         AgentMark().fill(mint).frame(width: 30, height: 27)
-                        Text("AgentPulse").font(.system(size: 27, weight: .semibold)).tracking(-1)
+                        Text("Chimebar").font(.system(size: 27, weight: .semibold)).tracking(-1)
                     }
-                    Text("Drag AgentPulse to Applications.").font(.system(size: 15))
+                    Text("Drag Chimebar to Applications.").font(.system(size: 15))
                         .foregroundStyle(.white.opacity(0.86))
                 }.foregroundStyle(.white).padding(.leading, 36)
             }.frame(height: 124).clipped()

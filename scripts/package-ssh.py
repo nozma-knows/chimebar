@@ -20,14 +20,14 @@ root = Path(__file__).resolve().parents[1]
 version = json.loads((root / "collector/package.json").read_text())["version"]
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
     parser.error("Invalid collector version")
-archive = root / "dist" / f"AgentPulse-Collector-{version}.zip"
+archive = root / "dist" / f"Chimebar-Collector-{version}.zip"
 data = io.BytesIO()
 with zipfile.ZipFile(archive) as src, tarfile.open(mode="w:gz", fileobj=data, format=tarfile.GNU_FORMAT) as tar:
     for item in src.infolist():
         if item.is_dir():
             continue
         folder, _, name = item.filename.partition("/")
-        if folder != "AgentPulse-Collector" or not name or name.startswith("/") or ".." in name.split("/"):
+        if folder != "Chimebar-Collector" or not name or name.startswith("/") or ".." in name.split("/"):
             raise ValueError("Unexpected archive layout")
         info = tarfile.TarInfo(name)
         info.size = item.file_size
@@ -36,10 +36,10 @@ with zipfile.ZipFile(archive) as src, tarfile.open(mode="w:gz", fileobj=data, fo
 payload = data.getvalue()
 
 script = r"""#!/bin/bash
-# AgentPulse Linux collector. Reuses this VM user's pairing. No sudo. Startup mode: @@MODE@@.
+# Chimebar Linux collector. Reuses this VM user's pairing. No sudo. Startup mode: @@MODE@@.
 set -euo pipefail
 target=@@HOST@@
-folder=AgentPulse-Collector-@@VERSION@@
+folder=Chimebar-Collector-@@VERSION@@
 control() {
   ssh -t "$target" "bash -ic 'cd ~/$folder && exec node agentpulse.mjs $1'"
 }
@@ -50,12 +50,12 @@ case "${1:-install}" in
 esac
 
 if [[ "${1:-install}" == install ]]; then
-  echo "Installing AgentPulse @@VERSION@@ on ${target}…"
+  echo "Installing Chimebar @@VERSION@@ on ${target}…"
   ssh -T "$target" 'set -eu
 umask 077
 cd "$HOME"
-test -r "$HOME/.agentpulse/collector.json" || { echo "Sign in to AgentPulse on this VM first."; exit 1; }
-dest="$HOME/AgentPulse-Collector-@@VERSION@@"
+test -r "$HOME/.agentpulse/collector.json" || { echo "Sign in to Chimebar on this VM first."; exit 1; }
+dest="$HOME/Chimebar-Collector-@@VERSION@@"
 stage=$(mktemp -d "$HOME/.agentpulse-transfer.XXXXXXXX")
 cleanup() { rm -rf "$stage"; }
 trap cleanup EXIT
@@ -88,7 +88,7 @@ control status
 echo "You can close Terminal. To check again, run this script with status."
 """
 mode = "autostart" if args.autostart else "background"
-out = archive.parent / f"AgentPulse-{args.host.removesuffix('.coder')}-{mode}.sh"
+out = archive.parent / f"Chimebar-{args.host.removesuffix('.coder')}-{mode}.sh"
 out.write_text(script.replace("@@MODE@@", mode).replace("@@HOST@@", args.host).replace("@@VERSION@@", version)
                .replace("@@HASH@@", hashlib.sha256(payload).hexdigest())
                .replace("@@DATA@@", base64.encodebytes(payload).decode()))

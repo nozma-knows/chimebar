@@ -90,7 +90,7 @@ function unwrap(attempt, account, text) {
 export async function enroll(attempt, answer, name, waiting, base = origin) {
   const [account, code, ...extra] = answer.trim().split('.')
   if (!valid(account) || !valid(code) || extra.length)
-    throw Error('Paste the complete one-time code from AgentPulse.')
+    throw Error('Paste the complete one-time code from Chimebar.')
   const config = { account, token: attempt.token, device: randomUUID(), name, issuedBy: origin }
   const client = api(config, base)
   const initial = await client.post('enroll', {

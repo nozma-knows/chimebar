@@ -43,7 +43,7 @@ import AppKit
         context.setLineWidth(12)
         context.strokePath()
         let width: CGFloat = small ? 635 : 558
-        let mark = AgentMark().path(in: CGRect(x: 512-width/2, y: 492-width/2, width: width, height: width)).cgPath
+        let mark = AgentMark().path(in: CGRect(x: 512-width/2, y: 512-width/2, width: width, height: width)).cgPath
         context.addPath(mark)
         context.clip()
         let enamel = CGGradient(colorSpace: space, colorComponents: [

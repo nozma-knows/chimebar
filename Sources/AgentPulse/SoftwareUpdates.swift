@@ -25,8 +25,8 @@ enum Distribution {
 
     @MainActor static func showInstallInstructions() {
         let alert = NSAlert()
-        alert.messageText = "Install AgentPulse in Applications"
-        alert.informativeText = "Drag AgentPulse into the Applications folder, then open it from there. This lets AgentPulse update and launch at login."
+        alert.messageText = "Install Chimebar in Applications"
+        alert.informativeText = "Drag Chimebar into the Applications folder, then open it from there. This lets Chimebar update and launch at login."
         alert.addButton(withTitle: "Open Applications")
         alert.addButton(withTitle: "Quit")
         NSApp.activate(ignoringOtherApps: true)
@@ -56,7 +56,7 @@ final class SoftwareUpdates: ObservableObject {
             driver = controller
             refresh()
         } catch {
-            self.error = "Couldn’t start the updater. Reopen AgentPulse and try again."
+            self.error = "Couldn’t start the updater. Reopen Chimebar and try again."
         }
     }
 
@@ -79,10 +79,10 @@ struct UpdatesPanel: View {
             if updates.available {
                 Toggle("Check automatically", isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic))
                     .toggleStyle(.switch)
-                Text("AgentPulse will ask before installing an update.").foregroundStyle(.secondary)
+                Text("Chimebar will ask before installing an update.").foregroundStyle(.secondary)
                 Button("Check for Updates…") { updates.check() }
             } else {
-                Text(updates.error ?? "This local build uses manual updates. Quit AgentPulse and replace the app with a newer copy to update.")
+                Text(updates.error ?? "This local build uses manual updates. Quit Chimebar and replace the app with a newer copy to update.")
                     .foregroundStyle(.secondary)
             }
         }.fixedSize(horizontal: false, vertical: true).frame(width: 265, alignment: .leading)

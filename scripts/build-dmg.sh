@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="${AGENTPULSE_DIST_DIR:-$PWD/dist}"
-app="$out/AgentPulse.app"
+app="$out/Chimebar.app"
 codesign --verify --deep --strict "$app"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 tools="$PWD/.build/dmg-tools"
@@ -14,7 +14,7 @@ work="$(mktemp -d "$PWD/.build/installer.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
 swiftc -parse-as-library Sources/AgentPulse/Brand.swift scripts/InstallerArt.swift -o "$work/draw"
 "$work/draw" "$work"
-"$tools/bin/dmgbuild" -s scripts/dmg-settings.py -D app="$app" -D art="$work" AgentPulse "$work/AgentPulse.dmg"
-hdiutil verify "$work/AgentPulse.dmg" >/dev/null
-mv "$work/AgentPulse.dmg" "$out/AgentPulse-$version.dmg"
-echo "Built $out/AgentPulse-$version.dmg"
+"$tools/bin/dmgbuild" -s scripts/dmg-settings.py -D app="$app" -D art="$work" Chimebar "$work/Chimebar.dmg"
+hdiutil verify "$work/Chimebar.dmg" >/dev/null
+mv "$work/Chimebar.dmg" "$out/Chimebar-$version.dmg"
+echo "Built $out/Chimebar-$version.dmg"

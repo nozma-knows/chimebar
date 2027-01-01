@@ -1,36 +1,38 @@
-# AgentPulse collector
+# Chimebar collector
+
+The former `agentpulse.mjs` command remains supported. The collector keeps its original storage directory, socket and startup hooks. Use `chimebar.mjs` with version 0.4.3 or later.
 
 Send local T3 Code, Claude Code and Codex status to your approved Macs. Run this as the same ordinary user as your agents, with Node.js 22.23.3 (22.x) or Node.js 24 or later. The release ZIP includes its WebSocket dependency. From a source checkout, first run `npm ci --omit=dev --ignore-scripts` in this directory.
 
 ## Install from a Mac
 
-AgentPulse v1.0.0-rc.1 includes collector v0.4.2. From a signed-in Mac with existing SSH access, use **Manage Machines… → Add or Manage VM…**. The [in-app guide](../README.md#add-or-manage-a-linux-workspace) describes checks, approval, updates and removal. Managed releases live under `~/.agentpulse/releases/`. The same commands below work from the managed version directory. Use the manual path if your SSH setup requires interactive login.
+Chimebar v1.0.0-rc.2 includes collector v0.4.3. From a signed-in Mac with existing SSH access, use **Manage Machines… → Add or Manage VM…**. The [in-app guide](../README.md#add-or-manage-a-linux-workspace) describes checks, approval, updates and removal. Managed releases live under `~/.agentpulse/releases/`. The same commands below work from the managed version directory. Use the manual path if your SSH setup requires interactive login.
 
 ## Connect a Linux VM
 
-1. Sign in on at least one Mac running AgentPulse 0.3.0. Keep it available for approval.
+1. Sign in on at least one Mac running Chimebar. Keep it available for approval.
 2. Copy the collector ZIP to a trusted VM and unzip it. Open a terminal in the extracted directory.
 
 ```sh
 node --version
-node agentpulse.mjs check
-node agentpulse.mjs login "Linux VM"
+node chimebar.mjs check
+node chimebar.mjs login "Linux VM"
 ```
 
 3. Open the URL printed by the collector on a trusted device. Sign in to the same account, choose **Get one-time code** and paste the result only into the original terminal within two minutes. Keep the URL, code and configuration private.
-4. Right-click the Mac’s AgentPulse icon and choose **Review Device Request…**. Compare the eight characters on both devices. Approve only your matching request within ten minutes.
-5. Run `node agentpulse.mjs background`. You can disconnect SSH once the command returns. No inbound port is needed for monitoring. The machine needs outbound HTTPS and WebSocket access to the configured AgentPulse account Worker.
+4. Right-click the Mac’s Chimebar icon and choose **Review Device Request…**. Compare the eight characters on both devices. Approve only your matching request within ten minutes.
+5. Run `node chimebar.mjs background`. You can disconnect SSH once the command returns. No inbound port is needed for monitoring. The machine needs outbound HTTPS and WebSocket access to the configured Chimebar account Worker.
 
-For foreground monitoring on macOS, Linux or Windows PowerShell, use `node agentpulse.mjs start` and keep the terminal open. Background controls are Linux-only. Use native executables on PATH for Windows. The collector has been tested on Linux ARM64 and Apple silicon macOS. Windows has not been tested. A separate Linux distribution inside WSL needs its own collector if your agents run there.
+For foreground monitoring on macOS, Linux or Windows PowerShell, use `node chimebar.mjs start` and keep the terminal open. Background controls are Linux-only. Use native executables on PATH for Windows. The collector has been tested on Linux ARM64 and Apple silicon macOS. Windows has not been tested. A separate Linux distribution inside WSL needs its own collector if your agents run there.
 
 ## Run without an open SSH session
 
 On Linux, use these commands in the extracted folder as your paired user.
 
 ```sh
-node agentpulse.mjs background
-node agentpulse.mjs status
-node agentpulse.mjs stop
+node chimebar.mjs background
+node chimebar.mjs status
+node chimebar.mjs stop
 ```
 
 The background process runs independently of the SSH terminal. Running `background` again checks the existing process. `status` reports the process ID, connection state and local source counts. **Connecting** means the process is up but the relay is not connected yet. **Connected** with zero sessions means the collector is online and currently sees no recent or active sessions. If a host terminates all processes at logout, use its service manager instead.
@@ -39,7 +41,7 @@ Stopping the workspace or rebooting ends the process. Run `background` again aft
 
 ## Automatic startup on Coder
 
-On a paired Linux workspace, run `node agentpulse.mjs enable` in the extracted folder. The SSH installer built with `--autostart` does this for you. Keep the folder in persistent storage. This uses the paired user’s home directory, Bash, Linux procfs and the Node executable found during setup. No administrator access is needed.
+On a paired Linux workspace, run `node chimebar.mjs enable` in the extracted folder. The SSH installer built with `--autostart` does this for you. Keep the folder in persistent storage. This uses the paired user’s home directory, Bash, Linux procfs and the Node executable found during setup. No administrator access is needed.
 
 - The installer adds a marked block to `~/personalize`. If the [workspace template supports this hook](https://coder.com/docs/workspaces/workspace-dotfiles#personalize-script), Coder launches the collector at workspace startup, even without SSH.
 - A second marked block in `~/.bashrc` covers templates without that hook. Monitoring then starts when a shell first reads that file. A headless tool can bypass Bash. If you need monitoring before any shell opens, ask your template administrator to enable the personalize module or run the following in a [Coder startup script](https://coder.com/docs/templates/extending-templates#run-scripts-on-workspace-lifecycle-events) as the workspace user.
@@ -50,7 +52,7 @@ if [ -x "$HOME/.agentpulse/startup.sh" ]; then
 fi
 ```
 
-Run `node agentpulse.mjs status` after a restart. **Coder startup** means the startup command ran. **Bash fallback** means a shell launched it. **Manual start** is expected immediately after installation. The connection state is separate. The collector does not wake a stopped VM or keep it running. Both the pairing and installed folder must survive restarts.
+Run `node chimebar.mjs status` after a restart. **Coder startup** means the startup command ran. **Bash fallback** means a shell launched it. **Manual start** is expected immediately after installation. The connection state is separate. The collector does not wake a stopped VM or keep it running. Both the pairing and installed folder must survive restarts.
 
 `stop` pauses publishing until the next workspace start or an explicit `background`. `disable` removes the startup blocks and launcher, leaving a running collector alone. Use both to turn off monitoring without losing your pairing. The SSH installer accepts the same commands, with `start` for background mode. On upgrade, run `enable` in the new directory to update the launcher. Use only one startup mechanism per account.
 
@@ -60,13 +62,13 @@ The installer skips linked or unsafe files and reports any hooks it cannot insta
 
 Selecting a VM in T3 on a Mac runs the work on that VM. Use the same VM account as the T3 server. The collector checks `T3CODE_HOME` (default `~/.t3`) and reads the local T3 index. For desktop-managed SSH it uses the installed runtime that matches the active server version under `runtime/versions`, then falls back to `bin/t3` or the CLI on PATH. It never launches a server or runs the SSH bootstrap script.
 
-Run `node agentpulse.mjs check` while a thread is working. The local **T3 Code** line reports the CLI source, project coverage and session count. An index error means this account cannot read the expected T3 metadata. **CLI not found** means the index exists but the CLI is missing. If projects load and the count is zero, check which T3 environment owns the run. Opening an environment without running an agent does not add a session. Diagnostics stay in the terminal.
+Run `node chimebar.mjs check` while a thread is working. The local **T3 Code** line reports the CLI source, project coverage and session count. An index error means this account cannot read the expected T3 metadata. **CLI not found** means the index exists but the CLI is missing. If projects load and the count is zero, check which T3 environment owns the run. Opening an environment without running an agent does not add a session. Diagnostics stay in the terminal.
 
-To update, stop the old foreground collector with Ctrl+C or use `node agentpulse.mjs stop` for a background collector. Extract the new ZIP into a separate directory and run `node agentpulse.mjs background` there on Linux. Keep the same VM user. Existing approval is reused from `~/.agentpulse/collector.json`. Do not log out or start a second copy.
+To update, stop the old foreground collector with Ctrl+C or use `node chimebar.mjs stop` for a background collector. Extract the new ZIP into a separate directory and run `node chimebar.mjs background` there on Linux. Keep the same VM user. Existing approval is reused from `~/.agentpulse/collector.json`. Do not log out or start a second copy.
 
 ## Stop or disconnect
 
-Use `node agentpulse.mjs stop` on Linux or Ctrl+C in a foreground terminal. Stopping keeps your pairing. Devices disappear from other dashboards after about 150 seconds without an update. Run `node agentpulse.mjs logout` to revoke this collector and delete its local credentials. If you lose the VM, use **Account & Devices… → Remove** on a Mac. Signing out the last approved Mac also revokes collectors.
+Use `node chimebar.mjs stop` on Linux or Ctrl+C in a foreground terminal. Stopping keeps your pairing. Devices disappear from other dashboards after about 150 seconds without an update. Run `node chimebar.mjs logout` to revoke this collector and delete its local credentials. If you lose the VM, use **Account & Devices… → Remove** on a Mac. Signing out the last approved Mac also revokes collectors.
 
 For automatic restarts on Linux systems with systemd, stop any detached instance first and run one foreground instance under the user service manager. An example systemd user unit is included. Edit both paths in the unit first, including the location of the Node executable. Copy it to `~/.config/systemd/user/agentpulse.service`, run `systemctl --user daemon-reload` and `systemctl --user enable --now agentpulse.service`. To undo, run `systemctl --user disable --now agentpulse.service`, remove only that unit and reload the user manager. No service is installed automatically.
 

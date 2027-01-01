@@ -26,7 +26,7 @@ struct ProHeader: View {
                                                 endPoint: .bottomTrailing))
                     .frame(width: 30, height: 26).accessibilityHidden(true)
                 HStack(spacing: 5) {
-                    Text("AgentPulse").fontWeight(.semibold)
+                    Text("Chimebar").fontWeight(.semibold)
                     Text("Pro").foregroundStyle(mint)
                 }.font(.system(size: 23)).tracking(-0.8).accessibilityAddTraits(.isHeader)
                 if let status {
@@ -142,7 +142,7 @@ struct PlanView: View {
                 } else if state == nil && !controller.signedIn {
                     Text("Monitoring this Mac is free. Sign in to see your sync options.").foregroundStyle(.secondary)
                         .padding(.vertical, 6)
-                    primary("Sign in to AgentPulse", action: controller.showAccount)
+                    primary("Sign in to Chimebar", action: controller.showAccount)
                 } else if let state {
                     membership(state)
                 } else if controller.planError == nil {

@@ -67,7 +67,7 @@ final class LoginItem: ObservableObject {
             try change(enabled)
             error = nil
         } catch {
-            self.error = "Couldn’t change login items. Move AgentPulse to Applications and try again."
+            self.error = "Couldn’t change login items. Move Chimebar to Applications and try again."
         }
         refresh()
     }
@@ -106,7 +106,7 @@ final class PreferencesWindow: NSObject, NSWindowDelegate, ObservableObject {
     func select(_ target: PreferencesPage) {
         sawGuide = sawGuide || target.inGuide
         page = target
-        window.title = target.inGuide ? "Welcome to AgentPulse" : "AgentPulse Settings"
+        window.title = target.inGuide ? "Welcome to Chimebar" : "Chimebar Settings"
     }
 
     func move(_ offset: Int) {

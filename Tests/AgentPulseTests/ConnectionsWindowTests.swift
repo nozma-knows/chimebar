@@ -31,7 +31,7 @@ final class ConnectionsWindowTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
             let window = try XCTUnwrap(
                 NSApp.windows.first {
-                    $0.isVisible && $0.title == (selection == nil ? "AgentPulse Connections" : "Continue a session")
+                    $0.isVisible && $0.title == (selection == nil ? "Chimebar Connections" : "Continue a session")
                 })
             XCTAssertEqual(window.contentLayoutRect.width, 508, accuracy: 2)
             XCTAssertNil(window.attachedSheet)

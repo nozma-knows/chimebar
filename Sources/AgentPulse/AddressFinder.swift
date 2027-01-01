@@ -167,7 +167,7 @@ struct AddressFinder: View {
                 Divider()
             } else {
                 Text(
-                    "For the exact login, right-click AgentPulse on the other Mac and choose Share This Mac’s Address."
+                    "For the exact login, right-click Chimebar on the other Mac and choose Share This Mac’s Address."
                 )
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

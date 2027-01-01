@@ -150,8 +150,8 @@ final class CollectorSetupModel: ObservableObject {
         case "ssh": return "SSH couldn’t connect. Use a host already trusted by this Mac with key or agent login. Check that your VPN or Coder client is connected."
         case "timeout": return "The workspace took too long to respond. Check its status before retrying."
         case "node": return "Install Node.js 22.23.3 or newer in the 22 series, or Node.js 24 or later, for this SSH user."
-        case "linux": return "This installer requires Linux. Install the AgentPulse Mac app on another Mac."
-        case "newer": return "This host has a newer collector. Update AgentPulse on this Mac first."
+        case "linux": return "This installer requires Linux. Install the Chimebar Mac app on another Mac."
+        case "newer": return "This host has a newer collector. Update Chimebar on this Mac first."
         case "modified", "unsafe": return "Unexpected files, links or permissions found. Review ~/.agentpulse on this host. No replacement was attempted."
         case "busy": return "An older or foreground collector is running. Stop it in its original terminal before continuing."
         case "pairing": return "Pairing failed or expired. Check the workspace and sign in again using the same account."
@@ -186,7 +186,7 @@ struct CollectorSetup: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if model.bundle == nil {
-                        Text("The collector is missing or damaged. Reinstall the packaged AgentPulse app.")
+                        Text("The collector is missing or damaged. Reinstall the packaged Chimebar app.")
                     } else if model.busy == .pair {
                         pairing
                     } else if let report = model.report {
@@ -295,7 +295,7 @@ struct CollectorSetup: View {
         } else if report.foreground {
             Text("Stop the foreground collector in its terminal before upgrading.")
         } else if !report.managed {
-            Text(report.device == nil ? "Install the collector, then connect this workspace with your AgentPulse account." :
+            Text(report.device == nil ? "Install the collector, then connect this workspace with your Chimebar account." :
                  "Your existing pairing will be reused. The new version runs in the background after SSH disconnects.")
             Button(report.newest == nil ? "Install Collector \(version)…" : "Update to \(version)…") { confirm = .install }.buttonStyle(.borderedProminent)
                 .disabled(model.busy != nil)
@@ -326,7 +326,7 @@ struct CollectorSetup: View {
     @ViewBuilder private var pairing: some View {
         if let url = model.loginURL {
             Text("Authorize this workspace").font(.headline)
-            Text("Open AgentPulse in your browser. Sign in with this Mac’s account and choose Get one-time code. Paste the code here within two minutes.")
+            Text("Open Chimebar in your browser. Sign in with this Mac’s account and choose Get one-time code. Paste the code here within two minutes.")
             Button("Open Sign-In Page ↗") { NSWorkspace.shared.open(url) }
             HStack {
                 SecureField("One-time code", text: $model.code)
@@ -336,7 +336,7 @@ struct CollectorSetup: View {
         } else if let approval = model.approval {
             Text("Approve \(model.host)?").font(.headline)
             Text(approval.fingerprint).font(.system(size: 26, weight: .medium, design: .monospaced))
-            Text("Approve only a workspace you trust. AgentPulse will verify this fingerprint against the pending request and share the group encryption key. The collector can publish activity but cannot manage devices.")
+            Text("Approve only a workspace you trust. Chimebar will verify this fingerprint against the pending request and share the group encryption key. The collector can publish activity but cannot manage devices.")
             Button("Approve and Start") { model.approve(controller) }.buttonStyle(.borderedProminent).disabled(model.waiting)
         }
     }

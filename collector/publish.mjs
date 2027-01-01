@@ -46,7 +46,7 @@ export async function start(cfg, read, base, onConnection = () => {}) {
       const initial = await read()
       if (controller.signal.aborted) break
       latest = initial.rows
-      console.log('Connecting to AgentPulse…')
+      console.log('Connecting to Chimebar…')
       socket = new WebSocket(endpoint, {
         headers: { Authorization: 'Bearer ' + cfg.token },
         handshakeTimeout: 12000,

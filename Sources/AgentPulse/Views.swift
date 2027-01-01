@@ -241,7 +241,7 @@ struct Dashboard: View {
             Button { model.togglePin() } label: {
                 HStack(spacing: 8) {
                     PulseMark(onDarkSurface: true)
-                    Text("AgentPulse").font(.system(size: 16, weight: .semibold)).tracking(-0.5)
+                    Text("Chimebar").font(.system(size: 16, weight: .semibold)).tracking(-0.5)
                         .fixedSize()
                     Spacer(minLength: 0)
                 }.frame(height: 34).contentShape(Rectangle())

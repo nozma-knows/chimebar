@@ -110,7 +110,7 @@ private struct PairingView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "key.fill").font(.system(size: 30)).foregroundStyle(.tint)
                     Text("Drop your pairing file here").font(.title3.bold())
-                    Text("Drag AgentPulse.agentpulse-key from Finder.\nIf you used AirDrop, look in Downloads.")
+                    Text("Drag your .agentpulse-key file from Finder.\nIf you used AirDrop, look in Downloads.")
                         .foregroundStyle(.secondary)
                     Button("Choose File…", action: model.chooseFile)
                 }
@@ -135,7 +135,7 @@ private struct PairingView: View {
                     Text(credentials.endpoint.host ?? "").font(.body.monospaced())
                         .foregroundStyle(.secondary).textSelection(.enabled)
                     Text("Check that the relay matches your first Mac. Anyone with this key can read and publish activity.")
-                    Text("AgentPulse encrypts your Mac’s name, project and session titles, IDs, statuses and timestamps. You can disconnect from the menu bar.")
+                    Text("Chimebar encrypts your Mac’s name, project and session titles, IDs, statuses and timestamps. You can disconnect from the menu bar.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }

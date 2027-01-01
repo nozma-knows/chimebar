@@ -70,7 +70,7 @@ async function inspect() {
     const path = cmd.find(arg => arg.endsWith('/agentpulse.mjs'))
     if (path) active = packageVersion(dirname(path))
   }
-  const versions = readdirSync(home).filter(f => /^AgentPulse-Collector(-\d+\.\d+\.\d+)?$/.test(f))
+  const versions = readdirSync(home).filter(f => /^(?:AgentPulse|Chimebar)-Collector(-\d+\.\d+\.\d+)?$/.test(f))
     .map(f => packageVersion(join(home, f)))
   if (existsSync(root)) versions.push(...readdirSync(root).filter(f => semver.test(f)).map(f => packageVersion(join(root,f))))
   const newest = versions.filter(Boolean).sort(compared).at(-1)

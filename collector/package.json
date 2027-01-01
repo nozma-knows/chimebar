@@ -1,10 +1,10 @@
 {
   "name": "agentpulse-collector",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "engines": { "node": "^22.23.3 || >=24" },
-  "scripts": { "test": "node test.mjs", "start": "node agentpulse.mjs start" },
+  "scripts": { "test": "node test.mjs", "start": "node chimebar.mjs start" },
   "dependencies": { "ws": "8.23.4" }
 }

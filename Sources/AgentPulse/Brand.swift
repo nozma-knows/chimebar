@@ -2,24 +2,22 @@ import AppKit
 import SwiftUI
 
 /// One silhouette for the macOS template image, the in-app mark and the icon set.
-/// The space between the two strokes is open all the way to the baseline.
+/// An open C surrounds the short inner chime. The taller chime sits at the opening.
 struct AgentMark: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        path.move(to: .init(x: 0, y: 84))
-        path.addLine(to: .init(x: 37, y: 12))
-        path.addQuadCurve(to: .init(x: 55, y: 0), control: .init(x: 43, y: 0))
-        path.addLine(to: .init(x: 68, y: 0))
-        path.addLine(to: .init(x: 26, y: 84))
+        path.move(to: .init(x: 56, y: 0))
+        path.addLine(to: .init(x: 46, y: 0))
+        path.addCurve(to: .init(x: 46, y: 84), control1: .init(x: -10, y: 0), control2: .init(x: -10, y: 84))
+        path.addLine(to: .init(x: 56, y: 84))
+        path.addCurve(to: .init(x: 56, y: 65), control1: .init(x: 69, y: 84), control2: .init(x: 69, y: 65))
+        path.addLine(to: .init(x: 46, y: 65))
+        path.addCurve(to: .init(x: 46, y: 19), control1: .init(x: 15.33, y: 65), control2: .init(x: 15.33, y: 19))
+        path.addLine(to: .init(x: 56, y: 19))
+        path.addCurve(to: .init(x: 56, y: 0), control1: .init(x: 69, y: 19), control2: .init(x: 69, y: 0))
         path.closeSubpath()
-        path.move(to: .init(x: 71, y: 16))
-        path.addLine(to: .init(x: 94, y: 61))
-        path.addCurve(to: .init(x: 80, y: 84), control1: .init(x: 100, y: 74), control2: .init(x: 94, y: 84))
-        path.addLine(to: .init(x: 39, y: 84))
-        path.addLine(to: .init(x: 49, y: 64))
-        path.addLine(to: .init(x: 69, y: 64))
-        path.addLine(to: .init(x: 58, y: 42))
-        path.closeSubpath()
+        path.addRoundedRect(in: CGRect(x: 39, y: 29, width: 18, height: 26), cornerSize: .init(width: 9, height: 9))
+        path.addRoundedRect(in: CGRect(x: 72, y: 17, width: 19, height: 50), cornerSize: .init(width: 9.5, height: 9.5))
         let scale = min(rect.width / 96, rect.height / 84)
         return path.applying(CGAffineTransform(translationX: rect.midX - 48 * scale, y: rect.midY - 42 * scale)
             .scaledBy(x: scale, y: scale))
@@ -34,7 +32,7 @@ struct AgentMark: Shape {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "AgentPulse"
+        image.accessibilityDescription = "Chimebar"
         return image
     }
 }

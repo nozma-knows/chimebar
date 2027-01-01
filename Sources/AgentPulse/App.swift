@@ -4,7 +4,7 @@ import PulseCore
 import UserNotifications
 
 @main
-enum AgentPulse {
+enum Chimebar {
     @MainActor static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -146,7 +146,20 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             NSApp.terminate(nil)
             return
         }
-        if savesSettings && Bundle.main.bundleIdentifier != nil {
+        if savesSettings, let bundleID = Bundle.main.bundleIdentifier {
+            // A manually installed upgrade can coexist with the old filename.
+            if let other = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }) {
+                let alert = NSAlert()
+                alert.messageText = "Another copy is running"
+                alert.informativeText = "Quit " + (other.localizedName ?? "the other copy") +
+                    " from the menu bar, then open Chimebar again. Your settings and pairings stay on this Mac."
+                alert.addButton(withTitle: "Close")
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+                NSApp.terminate(nil)
+                return
+            }
             softwareUpdates.start()
             UNUserNotificationCenter.current().delegate = self
         }
@@ -444,7 +457,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
         status.button?.attributedTitle = title
         status.button?.toolTip = pendingDevices > 0 ? "Right-click to review a device request" :
-            "AgentPulse · \(a) running · \(b) need input · \(snapshot.completed) completed in the last 15 minutes\nClick for activity · Right-click for options"
+            "Chimebar · \(a) running · \(b) need input · \(snapshot.completed) completed in the last 15 minutes\nClick for activity · Right-click for options"
     }
 
     @objc private func statusClicked() {
@@ -897,7 +910,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             add("Connections & Saved Chats…", #selector(showConnectionsMenu))
             if account != nil {
                 add(pendingDevices > 0 ? "Review Device Request…" : "Account & Devices…", #selector(showAccount))
-            } else { add("Sign In to AgentPulse…", #selector(showAccount)) }
+            } else { add("Sign In to Chimebar…", #selector(showAccount)) }
             if sync != nil {
                 add(syncSummary ?? "Device sync")
                 add("Machine Setup…", #selector(showMachineSetup))
@@ -928,7 +941,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         menu.addItem(.separator())
         if !demo { add("Getting Started…", #selector(showWelcome)) }
         if softwareUpdates.available { add("Check for Updates…", #selector(checkForUpdates)) }
-        add("Quit AgentPulse", #selector(quit))
+        add("Quit Chimebar", #selector(quit))
         present(menu)
     }
 
@@ -1011,7 +1024,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             requestingAlerts = false
             notificationDenied = !allowed
             apply(allowed)
-            if !allowed && preferences == nil { openPinned(); toast("Allow AgentPulse in System Settings → Notifications") }
+            if !allowed && preferences == nil { openPinned(); toast("Allow Chimebar in System Settings → Notifications") }
         }
     }
 
@@ -1227,7 +1240,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 ok = ok && panel.isVisible && panel.frame.height == 34 && pillTargets.count == 1
             } else { ok = ok && !panel.isVisible }
             ok = ok && activeBefore == NSWorkspace.shared.frontmostApplication?.processIdentifier
-            print("AgentPulse: projects=\(snapshot.projects) running=\(snapshot.running) input=\(snapshot.input) recent=\(snapshot.rows.filter { !$0.phase.ongoing }.count) nativeLinks=\(snapshot.rows.filter { $0.link != nil }.count)")
+            print("Chimebar: projects=\(snapshot.projects) running=\(snapshot.running) input=\(snapshot.input) recent=\(snapshot.rows.filter { !$0.phase.ongoing }.count) nativeLinks=\(snapshot.rows.filter { $0.link != nil }.count)")
             let runningT3 = snapshot.rows.filter { $0.source == .t3 && $0.phase == .working }
             let timed = runningT3.filter { $0.duration(now: Date()) != nil }
             print("T3 running timers: \(timed.count)/\(runningT3.count)")

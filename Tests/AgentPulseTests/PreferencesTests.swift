@@ -7,14 +7,21 @@ import PulseCore
 
 final class PreferencesTests: XCTestCase {
     @MainActor
-    func testMenuMarkIsTemplateAndKeepsTheCutOpen() throws {
+    func testMenuMarkKeepsBothChimesDistinctAtMenuSize() throws {
         let image = AgentMark.menuImage()
         XCTAssertTrue(image.isTemplate)
         XCTAssertEqual(image.size, NSSize(width: 18, height: 16))
         let path = AgentMark().path(in: NSRect(origin: .zero, size: image.size))
-        XCTAssertTrue(path.contains(.init(x: 3, y: 14)))
-        XCTAssertTrue(path.contains(.init(x: 14, y: 14)))
-        XCTAssertFalse(path.contains(.init(x: 7, y: 14)))
+        for x in [3, 9, 15] {
+            XCTAssertTrue(path.contains(.init(x: CGFloat(x), y: 8)))
+        }
+        for x in [6, 12] {
+            XCTAssertFalse(path.contains(.init(x: CGFloat(x), y: 8)))
+        }
+        XCTAssertTrue(path.contains(.init(x: 9, y: 2)))
+        XCTAssertFalse(path.contains(.init(x: 9, y: 4.5)))
+        XCTAssertTrue(path.contains(.init(x: 15, y: 4.5)))
+        XCTAssertEqual(image.accessibilityDescription, "Chimebar")
         if let directory = ProcessInfo.processInfo.environment["AGENTPULSE_SETUP_SNAPSHOTS"] {
             let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
             let file = URL(fileURLWithPath: directory).appendingPathComponent("menu-mark.png")

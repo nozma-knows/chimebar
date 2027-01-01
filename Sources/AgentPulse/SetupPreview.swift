@@ -21,7 +21,7 @@ struct SetupPreview: View {
                     HStack(spacing: 8) {
                         PulseMark(onDarkSurface: true)
                         if expanded {
-                            Text("AgentPulse").font(.headline)
+                            Text("Chimebar").font(.headline)
                             Spacer()
                             Text("EXAMPLE").font(.system(size: 9, weight: .bold)).tracking(0.5)
                                 .foregroundStyle(Color.mintPulse)

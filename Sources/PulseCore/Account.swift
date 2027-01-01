@@ -111,6 +111,7 @@ public struct AccountAccess: Sendable {
         let other = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: peer)
         let shared = try privateKey.sharedSecretFromKeyAgreement(with: other)
         return shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(account.utf8),
+            // Protocol context is shared with existing Macs and Linux collectors.
             sharedInfo: Data(("AgentPulse device approval v2/" + recipient).utf8), outputByteCount: 32)
     }
 

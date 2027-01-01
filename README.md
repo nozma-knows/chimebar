@@ -1,8 +1,10 @@
-# AgentPulse
+# Chimebar
+
+**Upgrading from AgentPulse?** Quit AgentPulse before opening Chimebar. The apps share the same identity, settings and pairing files. Keep only one copy enabled at login. Existing Linux collectors can stay connected.
 
 Keep an eye on T3 Code, Claude Code and Codex from the macOS menu bar. See which sessions are working, which need a reply and which just finished. Click a session to reopen it or see the available ways to continue.
 
-<img src="docs/dashboard.png" width="392" alt="AgentPulse with demo sessions grouped by machine and status">
+<img src="docs/dashboard.png" width="392" alt="Chimebar with demo sessions grouped by machine and status">
 
 ## Build and try it
 
@@ -10,10 +12,10 @@ You need macOS 14 or later, Xcode with command-line tools, Python 3 and Node.js 
 
 ```sh
 ./scripts/build.sh
-open -g dist/AgentPulse.app
+open -g dist/Chimebar.app
 ```
 
-This produces a locally signed universal app. Quit any existing copy before replacing it. Local builds use manual updates. For a preview with sample data, quit the live app and run `open -g dist/AgentPulse.app --args --demo`. Demo mode skips account connection, agent discovery, external navigation and alerts.
+This produces a locally signed universal app. Quit any existing copy before replacing it. Local builds use manual updates. For a preview with sample data, quit the live app and run `open -g dist/Chimebar.app --args --demo`. Demo mode skips account connection, agent discovery, external navigation and alerts.
 
 1. Open one supported agent and start a task. Choose **Check My Apps** to see which sources are available, or **Open Dashboard** to start immediately.
 2. Choose the floating pill or menu bar only. Choose **Use This Mac Only** to skip sign-in. Notifications and launch at login are optional.
@@ -22,9 +24,9 @@ This produces a locally signed universal app. Quit any existing copy before repl
 
 ## What's included
 
-This repository contains the Mac app, local monitoring, dashboard, alerts, portable collector and client-side sync and account code. Local monitoring works without an account. The optional AgentPulse hosted service handles sign-in, device approval, encrypted activity delivery and subscription access. Its server implementation and deployment tools are maintained separately. The hosted service is in private beta. Building the clients does not grant hosted access. The default builds use the beta service. Production packaging uses `AGENTPULSE_CHANNEL=production` for the app and collector. Existing beta pairings stay on their original service until you sign out and pair again.
+This repository contains the Mac app, local monitoring, dashboard, alerts, portable collector and client-side sync and account code. Local monitoring works without an account. The optional Chimebar hosted service handles sign-in, device approval, encrypted activity delivery and subscription access. Its server implementation and deployment tools are maintained separately. The hosted service is in private beta. Building the clients does not grant hosted access. The default builds use the beta service. Production packaging uses `AGENTPULSE_CHANNEL=production` for the app and collector. Existing beta pairings stay on their original service until you sign out and pair again.
 
-| Source | What AgentPulse checks |
+| Source | What Chimebar checks |
 | --- | --- |
 | T3 Code | Project and thread status from the CLI, plus the local index for run clocks, discovery and deduplication |
 | Claude Code | Active CLI sessions reported by `claude agents --json --all` |
@@ -36,14 +38,14 @@ The app does not query chat message tables. CLI output and session titles can co
 
 With an approved account, open **Manage Machines → Add or Manage VM** on a Mac with working SSH access. Select a destination, check the connection, install the collector and approve it from a trusted Mac. Autostart is optional. See the [collector guide](collector/README.md) for manual setup, removal and Linux requirements.
 
-The collector can check sources locally with `node agentpulse.mjs check`. Cross-machine monitoring needs a paired account. AgentPulse sends encrypted activity metadata, including session titles, projects, identifiers and status. The service sees device names, account and connection metadata. Approve only requests you initiated and compare both fingerprints. Keep pairing files and account credentials private.
+The collector can check sources locally with `node chimebar.mjs check`. Cross-machine monitoring needs a paired account. Chimebar sends encrypted activity metadata, including session titles, projects, identifiers and status. The service sees device names, account and connection metadata. Approve only requests you initiated and compare both fingerprints. Keep pairing files and account credentials private.
 
 ## Test and package
 
 ```sh
 swift test
 (cd collector && npm ci --ignore-scripts && npm test)
-dist/AgentPulse.app/Contents/MacOS/AgentPulse --demo --smoke-test
+dist/Chimebar.app/Contents/MacOS/Chimebar --demo --smoke-test
 ./scripts/build-dmg.sh
 ./scripts/verify-dmg.sh
 ```
@@ -54,4 +56,4 @@ See [Contributing](CONTRIBUTING.md) for guidance on adding a provider or reporti
 
 ## License
 
-The AgentPulse Mac app and portable collector are licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. The hosted service and its server implementation are separate. Third-party components retain their own licenses.
+The Chimebar Mac app and portable collector are licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. The hosted service and its server implementation are separate. Third-party components retain their own licenses.

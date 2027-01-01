@@ -31,7 +31,7 @@ final class AccountWindow: NSObject, NSWindowDelegate, ASWebAuthenticationPresen
         step = credentials == nil ? .ready : .devices
         super.init()
         window.isReleasedWhenClosed = false
-        window.title = "AgentPulse Account"
+        window.title = "Chimebar Account"
         window.delegate = self
         let host = NSHostingView(rootView: AccountView(model: self))
         window.contentView = host
@@ -183,7 +183,7 @@ private struct AccountView: View {
         VStack(spacing: 16) {
             HStack(spacing: 8) {
                 PulseMark()
-                Text("AgentPulse").font(.headline)
+                Text("Chimebar").font(.headline)
                 Spacer()
                 Text("Account & Devices").foregroundStyle(.secondary).font(.callout)
             }
@@ -192,7 +192,7 @@ private struct AccountView: View {
                 Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 32)).foregroundStyle(.tint)
                 #if BILLING_SANDBOX
                 Text("Sign in to the sandbox").font(.title2.bold())
-                Text("Use your usual AgentPulse sign-in. This test is separate from your connected machines. Use only Stripe test payment details.")
+                Text("Use your usual Chimebar sign-in. This test is separate from your connected machines. Use only Stripe test payment details.")
                 #else
                 Text("Bring your Macs together").font(.title2.bold())
                 Text("Use the same account on both Macs. Compare the codes before approving a new device.")
@@ -213,7 +213,7 @@ private struct AccountView: View {
             case .waiting(let fingerprint):
                 Text("Approve this Mac").font(.title2.bold())
                 Text(fingerprint).font(.system(size: 28, weight: .semibold, design: .monospaced))
-                Text("On a connected Mac, right-click AgentPulse in the menu bar and choose Review Device Request. Approve only if the codes match.")
+                Text("On a connected Mac, right-click Chimebar in the menu bar and choose Review Device Request. Approve only if the codes match.")
                 Text("This request expires in 10 minutes.").foregroundStyle(.secondary).font(.callout)
                 Button("Cancel") { model.window.performClose(nil) }
             case .devices:
@@ -224,7 +224,7 @@ private struct AccountView: View {
             }
         }
         .multilineTextAlignment(.center).padding(22).frame(width: 428).fixedSize()
-        .alert("Sign out of AgentPulse on this Mac?", isPresented: $signOut) {
+        .alert("Sign out of Chimebar on this Mac?", isPresented: $signOut) {
             Button("Cancel", role: .cancel) {}
             Button("Sign Out", role: .destructive) { model.perform(nil) }
         } message: {

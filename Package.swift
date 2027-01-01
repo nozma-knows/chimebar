@@ -2,8 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "AgentPulse",
+    name: "Chimebar",
     platforms: [.macOS(.v14)],
+    products: [.executable(name: "Chimebar", targets: ["AgentPulse"])],
     dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.2")],
     targets: [
         .target(name: "PulseCore", linkerSettings: [.linkedLibrary("sqlite3")]),

@@ -2,16 +2,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(node -p "require('./collector/package.json').version")
-out="${AGENTPULSE_DIST_DIR:-$PWD/dist}/AgentPulse-Collector-$version.zip"
+out="${AGENTPULSE_DIST_DIR:-$PWD/dist}/Chimebar-Collector-$version.zip"
 mkdir -p "$(dirname "$out")" .build
 stage=$(mktemp -d "$PWD/.build/collector.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
-mkdir "$stage/AgentPulse-Collector"
-cp collector/{*.mjs,package.json,package-lock.json,README.md,agentpulse.service} "$stage/AgentPulse-Collector"
+mkdir "$stage/Chimebar-Collector"
+cp collector/{*.mjs,package.json,package-lock.json,README.md,agentpulse.service} "$stage/Chimebar-Collector"
 licenses=.
 if [[ -f open-core/LICENSE ]]; then licenses=open-core; fi
-cp "$licenses"/{LICENSE,NOTICE} "$stage/AgentPulse-Collector/"
-cd "$stage/AgentPulse-Collector"
+cp "$licenses"/{LICENSE,NOTICE} "$stage/Chimebar-Collector/"
+cd "$stage/Chimebar-Collector"
 case "${AGENTPULSE_CHANNEL:-beta}" in
   beta) ;;
   production)
@@ -29,12 +29,12 @@ esac
 npm ci --ignore-scripts --omit=dev --no-fund --no-audit
 npm test
 if [[ -n "${AGENTPULSE_BUNDLE:-}" ]]; then
-  cp LICENSE "$AGENTPULSE_BUNDLE/AgentPulse-LICENSE.txt"
-  cp NOTICE "$AGENTPULSE_BUNDLE/AgentPulse-NOTICE.txt"
+  cp LICENSE "$AGENTPULSE_BUNDLE/Chimebar-LICENSE.txt"
+  cp NOTICE "$AGENTPULSE_BUNDLE/Chimebar-NOTICE.txt"
   cp node_modules/ws/LICENSE "$AGENTPULSE_BUNDLE/ws-LICENSE.txt"
   node "$OLDPWD/scripts/pack-vm.mjs" "$AGENTPULSE_BUNDLE"
 fi
 cd ..
-zip -qr release.zip AgentPulse-Collector -x '*/.DS_Store'
+zip -qr release.zip Chimebar-Collector -x '*/.DS_Store'
 mv release.zip "$out"
 echo "Built $out"

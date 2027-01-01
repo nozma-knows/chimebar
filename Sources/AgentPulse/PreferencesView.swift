@@ -196,7 +196,7 @@ struct PreferencesView: View {
                     .background { BrandBackdrop() }.clipShape(RoundedRectangle(cornerRadius: 15))
                     .accessibilityLabel("Menu bar counts for running, needs input and completed")
                 VStack(spacing: 6) {
-                    Text("AgentPulse is in your menu bar").font(.system(size: 22, weight: .semibold))
+                    Text("Chimebar is in your menu bar").font(.system(size: 22, weight: .semibold))
                         .tracking(-0.6).accessibilityAddTraits(.isHeader)
                     Text("Click the logo to open the dashboard. Right-click for settings.").foregroundStyle(.secondary)
                 }
@@ -231,7 +231,7 @@ struct PreferencesView: View {
 
     private var sourcePane: some View {
         VStack(spacing: 14) {
-            SetupHeading("Your agents on this Mac", "AgentPulse checks local activity without reading chat messages.")
+            SetupHeading("Your agents on this Mac", "Chimebar checks local activity without reading chat messages.")
             sources
         }
     }
@@ -331,7 +331,7 @@ struct PreferencesView: View {
             }
         }.disabled(controller.requestingAlerts)
         if controller.notificationDenied {
-            Text("Allow AgentPulse in System Settings → Notifications, then try again.")
+            Text("Allow Chimebar in System Settings → Notifications, then try again.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -340,7 +340,7 @@ struct PreferencesView: View {
         SettingsGroup {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(controller.signedIn ? "AgentPulse account" : controller.syncSummary == nil ? "This Mac only" : "File sync")
+                    Text(controller.signedIn ? "Chimebar account" : controller.syncSummary == nil ? "This Mac only" : "File sync")
                         .fontWeight(.semibold)
                     Text(controller.syncSummary ?? "Activity stays on this Mac.").foregroundStyle(.secondary)
                 }
@@ -361,7 +361,7 @@ struct PreferencesView: View {
                  : "Cloud sync is optional. Sign in on both Macs, then compare the codes and approve the new Mac here. You can add Linux over SSH after sign-in.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             if controller.plan?.syncPaused == true {
-                Button("View AgentPulse Pro…") { navigation.select(.settings(.plan)) }
+                Button("View Chimebar Pro…") { navigation.select(.settings(.plan)) }
                     .buttonStyle(PulseAction(primary: true))
             }
             if controller.signedIn {
@@ -451,7 +451,7 @@ struct PreferencesView: View {
                    Bundle.main.bundleURL.pathExtension == "app" {
                     Button { showUpdates.toggle() } label: {
                         let suffix = (Bundle.main.object(forInfoDictionaryKey: "AgentPulsePrerelease") as? String).map { "-" + $0 } ?? ""
-                        Label("AgentPulse " + version + suffix, systemImage: "arrow.triangle.2.circlepath")
+                        Label("Chimebar " + version + suffix, systemImage: "arrow.triangle.2.circlepath")
                             .font(.callout).foregroundStyle(.secondary)
                     }.buttonStyle(.plain).clickable().help("Software Updates")
                         .popover(isPresented: $showUpdates, arrowEdge: .top) {
