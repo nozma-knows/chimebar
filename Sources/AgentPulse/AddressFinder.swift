@@ -158,6 +158,7 @@ struct AddressFinder: View {
     @StateObject private var nearby = NearbyServices()
     @State private var aliases = [String]()
     @State private var filter = ""
+    @FocusState private var filtering: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -184,7 +185,9 @@ struct AddressFinder: View {
                     horizontal: false, vertical: true)
             }
             if !aliases.isEmpty || !nearby.results.isEmpty {
-                TextField("Filter addresses", text: $filter)
+                ConnectionField(icon: "magnifyingglass", focused: filtering) {
+                    TextField("Filter addresses", text: $filter).focused($filtering)
+                }.onTapGesture { filtering = true }
                 ScrollView {
                     LazyVStack(spacing: 6) {
                         ForEach(aliases.filter(matches), id: \.self) { alias in

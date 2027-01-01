@@ -12,7 +12,8 @@ struct MachineSetup: View {
     @State private var error = ""
     @State private var saved = false
 
-    @FocusState private var focusSSH: Bool
+    private enum Input { case ssh, screen }
+    @FocusState private var focus: Input?
     @State private var finder: AddressKind?
 
     private var returning: Bool { session?.deviceID != nil && session?.deviceID == selected }
@@ -22,7 +23,7 @@ struct MachineSetup: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: 10) {
             if let id = selected {
                 HStack {
                     Image(systemName: "desktopcomputer").foregroundStyle(.tint)
@@ -51,7 +52,7 @@ struct MachineSetup: View {
                         .font(.callout).lineLimit(2)
                     } else {
                         Text(
-                            "Monitoring is already on. Choose how to continue work from this Mac. Both addresses are optional and stay here."
+                            "Monitoring is on. Both addresses are optional and stay on this Mac."
                         )
                         .font(.callout).foregroundStyle(.secondary)
                     }
@@ -72,7 +73,7 @@ struct MachineSetup: View {
                                 ? "Save & Return" : model.saved.reviewed(id) ? "Save changes" : "Finish setup"
                         ) {
                             if save(id), returning { onReturn() }
-                        }.buttonStyle(.borderedProminent)
+                        }.buttonStyle(PulseAction(primary: true))
                             .disabled(!returning && model.saved.reviewed(id) && !dirty)
                     }
                 }
@@ -91,7 +92,7 @@ struct MachineSetup: View {
             if selected == nil { selected = model.preferredHost }
             load()
             if returning, let session, model.saved.action(for: session) == .configureSSH {
-                focusSSH = true
+                focus = .ssh
             }
         }
         .onChange(of: dirty) { editing = dirty }
@@ -135,7 +136,7 @@ struct MachineSetup: View {
                     Text(title).font(.headline)
                     Spacer()
                     if let (label, address) = guide, let url = URL(string: address) {
-                        Link(label, destination: url).font(.callout)
+                        Link(label, destination: url).font(.callout).buttonStyle(.plain).foregroundStyle(Color.pulseAccent).clickable()
                     }
                 }
                 Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(
@@ -150,6 +151,7 @@ struct MachineSetup: View {
         } label: {
             Label("Find…", systemImage: "magnifyingglass").fixedSize()
         }
+        .buttonStyle(PulseAction())
         .help("Find " + kind.rawValue + " addresses")
         .popover(isPresented: Binding(get: { finder == kind }, set: { if !$0 { finder = nil } })) {
             AddressFinder(kind: kind, machine: model.hosts[id] ?? "this machine", address: model.suggestions[id]) { address in
@@ -163,7 +165,7 @@ struct MachineSetup: View {
 
     @ViewBuilder private func routes(_ id: UUID) -> some View {
         let info = model.routes[id] ?? MachineRoutes()
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 7) {
             route(
                 "T3 Code", "arrow.up.right", info.t3Description,
                 guide: ("T3 Connect ↗", "https://t3.codes/docs/remote-access"))
@@ -173,30 +175,36 @@ struct MachineSetup: View {
                 guide: ("Remote Control ↗", "https://code.claude.com/docs/en/remote-control"))
             Divider()
             route(
-                "Codex", "terminal", model.suggestions[id] == nil
+                "Codex", "chevron.left.forwardslash.chevron.right", model.suggestions[id] == nil
                     ? "Choose a saved SSH alias or find a nearby computer."
-                    : "This machine shared its login address. Choose Find to use it.",
+                    : "Choose Find to use this machine’s shared login address.",
                 guide: (
                     "Guide ↗", "https://developers.openai.com/blog/mastering-codex-remote-for-engineering"
                 ))
             HStack {
-                TextField("SSH alias or user@host", text: $ssh).focused($focusSSH)
+                ConnectionField(icon: "terminal", focused: focus == .ssh) {
+                    TextField("SSH alias or user@host", text: $ssh)
+                        .focused($focus, equals: .ssh).autocorrectionDisabled()
+                }.onTapGesture { focus = .ssh }
                 findButton(.ssh, id)
             }.padding(.leading, 30)
             Divider()
             route(
                 "Screen Sharing", "rectangle.on.rectangle",
-                "Open the desktop through an existing Screen Sharing or VNC server.")
+                "Use an existing Screen Sharing or VNC server.")
             HStack {
-                TextField("Hostname or IP, e.g. studio.local", text: $screen)
+                ConnectionField(icon: "network", focused: focus == .screen) {
+                    TextField("Hostname or IP, e.g. studio.local", text: $screen)
+                        .focused($focus, equals: .screen).autocorrectionDisabled()
+                }.onTapGesture { focus = .screen }
                 findButton(.screen, id)
                 if let url = ConnectionTarget.screen(screen) {
                     Button("Open") {
                         if !NSWorkspace.shared.open(url) { error = "Couldn’t launch Screen Sharing." }
-                    }
+                    }.buttonStyle(PulseAction())
                 }
             }.padding(.leading, 30)
-        }.padding(13).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+        }.padding(.horizontal, 13).padding(.vertical, 10).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -229,10 +237,10 @@ struct MachineRoutes: Equatable {
             return "No thread links received. Update the host and check T3 Connect."
         }
         let count = t3 > 0 ? "\(t3Links) of \(t3) linked. " : ""
-        return count + "Click a linked row to open it. Use T3 Connect to interact remotely."
+        return count + "Open linked threads with T3 Connect."
     }
     var claudeDescription: String {
         let count = claude > 0 ? "\(claudeLinks) of \(claude) linked. " : ""
-        return count + "Run /remote-control on the host, then choose Link session on its row."
+        return count + "Run /remote-control on the host, then link the session."
     }
 }

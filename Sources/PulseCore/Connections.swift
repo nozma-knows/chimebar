@@ -30,11 +30,14 @@ public struct Conversation: Codable, Equatable, Identifiable, Sendable {
         guard url != nil else { return nil }
     }
 
+    public static func validTitle(_ title: String) -> Bool {
+        (1...96).contains(title.utf8.count)
+            && !title.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+    }
+
     // Revalidate after decoding. Never allow arbitrary URLs from a peer.
     public var url: URL? {
-        guard (1...96).contains(title.utf8.count),
-            !title.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
-        else { return nil }
+        guard Self.validTitle(title) else { return nil }
         switch provider {
         case .chatGPT:
             guard key.utf8.count == 36, UUID(uuidString: key) != nil else { return nil }

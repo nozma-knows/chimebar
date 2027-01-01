@@ -26,6 +26,8 @@ This produces a locally signed universal app. Quit any existing copy before repl
 
 The mark in the menu bar, pill and dashboard follows the combined activity on all connected machines. The waveform moves continuously while any session is running. Input requests and failures show a bell. If another session is running, the bell turns into a moving waveform that stays amber on the dashboard and pill until the request or failure clears. When only recent results remain, a successful completion shows a checkmark. Otherwise the mark returns to three chimes. Animation pauses when displays sleep or Reduce Motion is enabled. The menu bar stays monochrome.
 
+In **Settings → Connections → Saved chats**, paste a private ChatGPT or Claude Code link and give it a name. Press Return in the URL field to move to the name, then Return again to save. The **Paste** button reads the clipboard only when clicked. Sharing starts off.
+
 Click the dashboard gear to open **Settings → Notifications**. Input and failure alerts and completion banners start off. Enabling an alert reveals its sound switch. Both use the default macOS notification sound unless muted independently. The first time you enable an alert, choose **Allow** in the macOS prompt. If notifications are blocked, enabling an alert opens Chimebar’s system settings. You can also click **Open Settings**. Turn on **Allow Notifications** under **Notifications → Chimebar** and return to the app. Your selections are saved. Use **Send Test** to check delivery. If alerts stay silent, check sounds and Focus. To hear only requests and failures, leave completion banners off or disable their sound. Click **Dashboard** in the sidebar to return.
 
 ## What's included

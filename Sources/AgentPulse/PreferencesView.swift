@@ -471,7 +471,7 @@ struct PreferencesView: View {
                         .keyboardShortcut(.cancelAction).buttonStyle(PulseAction(primary: true))
                         .disabled(navigation.editingMachine)
                 }
-                Divider()
+                if tab != .connections { Divider() }
                 pane(tab).id(tab)
                 Spacer(minLength: 0)
             }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -581,7 +581,39 @@ struct PreferencesView: View {
     }
 }
 
-private struct PulseAction: ButtonStyle {
+/// A shared surround for native text and password editors. The editor keeps its
+/// own first responder, text selection, keyboard navigation and accessibility.
+struct ConnectionField<Content: View>: View {
+    let icon: String
+    let focused: Bool
+    var invalid = false
+    @ViewBuilder var content: Content
+    @State private var hovering = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let border = invalid ? Color.red : focused ? .pulseAccent : Color.primary.opacity(hovering ? 0.3 : 0.16)
+        HStack(spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .medium)).frame(width: 17)
+                .foregroundStyle(focused ? Color.pulseAccent : .secondary).accessibilityHidden(true)
+            content
+        }
+        .font(.system(size: 13))
+        .textFieldStyle(.plain)
+        .padding(.leading, 11).padding(.trailing, 9)
+        .frame(minHeight: 38)
+        .background { shape.fill(scheme == .dark ? Color.white.opacity(0.055) : Color.white).allowsHitTesting(false) }
+        .overlay(shape.strokeBorder(border, lineWidth: focused ? (differentiate ? 2 : 1.5) : 1)
+            .allowsHitTesting(false))
+        .background(shape.inset(by: -2).fill(focused ? Color.pulseAccent.opacity(0.10) : .clear).allowsHitTesting(false))
+        .onHover { hovering = $0 }
+    }
+}
+
+struct PulseAction: ButtonStyle {
     var primary = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled

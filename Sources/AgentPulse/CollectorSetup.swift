@@ -167,6 +167,7 @@ struct CollectorSetup: View {
     @StateObject var model: CollectorSetupModel
     @Environment(\.dismiss) private var dismiss
     @State private var confirm: CollectorAction?
+    @FocusState private var editing: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -240,10 +241,11 @@ struct CollectorSetup: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Choose a trusted host").font(.headline)
             HStack {
-                TextField("SSH alias or user@host", text: $model.host)
-                    .textFieldStyle(.roundedBorder).controlSize(.large)
+                ConnectionField(icon: "terminal", focused: editing) {
+                    TextField("SSH alias or user@host", text: $model.host).focused($editing).autocorrectionDisabled()
+                }.onTapGesture { editing = true }
                 Button("Check Connection") { run(.check) }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .buttonStyle(PulseAction(primary: true))
                     .disabled(!CollectorBundle.validTarget(model.host.hasPrefix("ssh ") ? String(model.host.dropFirst(4)) : model.host))
             }
             Text("Use the same Linux user as your agents. For Coder, enter workspace.coder on a Mac with Coder SSH configured. Checking runs a diagnostic and may wake the workspace. Installation requires confirmation.")
@@ -329,8 +331,11 @@ struct CollectorSetup: View {
             Text("Open Chimebar in your browser. Sign in with this Mac’s account and choose Get one-time code. Paste the code here within two minutes.")
             Button("Open Sign-In Page ↗") { NSWorkspace.shared.open(url) }
             HStack {
-                SecureField("One-time code", text: $model.code)
+                ConnectionField(icon: "key", focused: editing) {
+                    SecureField("One-time code", text: $model.code).focused($editing)
+                }.onTapGesture { editing = true }
                 Button("Paste") { model.code = NSPasteboard.general.string(forType: .string) ?? "" }
+                    .buttonStyle(PulseAction())
             }
             Button("Continue") { model.redeem() }.buttonStyle(.borderedProminent).disabled(model.code.isEmpty)
         } else if let approval = model.approval {

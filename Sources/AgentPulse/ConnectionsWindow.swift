@@ -96,10 +96,39 @@ struct SavedConnections: Codable {
 
 }
 
+private enum Destination: String, CaseIterable {
+    case session = "Session", chats = "Saved chats", machines = "Remote access"
+
+    var icon: String {
+        switch self {
+        case .session: "text.bubble"
+        case .chats: "bookmark"
+        case .machines: "desktopcomputer"
+        }
+    }
+}
+
+struct ChatDraft {
+    let provider: Conversation.Provider?
+    let validTitle: Bool
+    let conversation: Conversation?
+
+    init(address: String, title: String, claudeOnly: Bool) {
+        validTitle = Conversation.validTitle(title.trimmingCharacters(in: .whitespacesAndNewlines))
+        // Identify the provider with the same strict URL parser before a name has been entered.
+        let link = Conversation(address: address, title: validTitle ? title : "Preview")
+        provider = claudeOnly && link?.provider != .claude ? nil : link?.provider
+        conversation = validTitle && provider != nil ? link : nil
+    }
+}
+
 struct ConnectionsView: View {
     @ObservedObject var model: Connections
     let row: Session?
-    @State private var tab: Int
+    private enum Input { case url, title }
+    @FocusState private var focus: Input?
+    @State private var checkedURL = false
+    @State private var tab: Destination
     @State private var selected: UUID?
     @State private var address = ""
     @State private var title = ""
@@ -113,35 +142,69 @@ struct ConnectionsView: View {
         _editingMachine = editing
         self.model = model
         self.row = row
-        _tab = State(initialValue: machines ? 2 : row == nil ? 1 : 0)
+        _tab = State(initialValue: machines ? .machines : row == nil ? .chats : .session)
         _selected = State(initialValue: host ?? row?.deviceID ?? model.preferredHost)
         if let row, row.source == .claude {
             _title = State(initialValue: String(row.name.prefix(24)))
         }
     }
 
+    private var destinations: some View {
+        let choices = Destination.allCases.filter { $0 != .session || row != nil }
+        return HStack(spacing: 24) {
+            ForEach(choices, id: \.self) { choice in
+                let active = tab == choice
+                Button {
+                    tab = choice
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: choice.icon).accessibilityHidden(true)
+                        Text(choice.rawValue)
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(active ? Color.pulseAccent : .secondary)
+                    .padding(.horizontal, 3).padding(.bottom, 11).padding(.top, 3)
+                    .contentShape(Rectangle())
+                    .overlay(alignment: .bottom) {
+                        Capsule().fill(active ? Color.pulseAccent : .clear).frame(height: 2)
+                    }
+                }
+                .buttonStyle(.plain).clickable(!editingMachine)
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .onMoveCommand { direction in
+                    guard let i = choices.firstIndex(of: tab) else { return }
+                    if direction == .right, i + 1 < choices.count { tab = choices[i + 1] }
+                    if direction == .left, i > 0 { tab = choices[i - 1] }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .background(alignment: .bottom) { Divider() }
+        .disabled(editingMachine)
+    }
+
     var body: some View {
         VStack(spacing: 18) {
-            Picker("Destination", selection: $tab) {
-                if row != nil { Text("Session").tag(0) }
-                Text("Saved chats").tag(1)
-                Text("Remote access").tag(2)
-            }.pickerStyle(.segmented).labelsHidden().disabled(editingMachine)
+            destinations
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if tab == 0, let row { session(row) }
-                    if tab == 1 { bookmarks }
-                    if tab == 2 {
+                    if tab == .session, let row { session(row) }
+                    if tab == .chats { bookmarks }
+                    if tab == .machines {
                         MachineSetup(model: model, selected: $selected, session: row, editing: $editingMachine) {
                             editingMachine = false
-                            tab = 0
+                            tab = .session
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(3)
             }
             if !error.isEmpty { Text(error).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
         }
-            .onChange(of: tab) { error = "" }
+            .onChange(of: tab) {
+                error = ""
+                focus = nil
+                checkedURL = false
+            }
             .alert(
                 "Run this command in Terminal?",
                 isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm
@@ -187,13 +250,7 @@ struct ConnectionsView: View {
     }
 
     private func save(bind: Bool) {
-        guard let link = Conversation(address: address, title: title), !bind || link.provider == .claude else {
-            error =
-                bind
-                ? "Use the private claude.ai/code/ session URL and a short label."
-                : "Use a private chatgpt.com/c/ or claude.ai/code/ link and a label under 96 bytes. Remove query parameters."
-            return
-        }
+        guard let link = ChatDraft(address: address, title: title, claudeOnly: bind).conversation else { return }
         guard !share || model.canShare(link) else {
             error = "You can share up to 16 saved chats at once."
             return
@@ -204,31 +261,118 @@ struct ConnectionsView: View {
             if share { saved.shared.insert(link.id) } else { saved.shared.remove(link.id) }
             if bind, let row { saved.bindings[row.id] = link.id }
         }
+        focus = nil
         address = ""
         title = ""
         share = false
         error = ""
-        if bind { open(link.url) } else { tab = 1 }
+        if bind { open(link.url) } else { tab = .chats }
     }
 
-    @ViewBuilder private func addLink(bind: Bool) -> some View {
-        TextField(bind ? "https://claude.ai/code/…" : "Private conversation URL", text: $address)
-        TextField("Short label", text: $title)
-        HStack {
-            if model.paired {
-                Toggle("Share with paired devices while online", isOn: $share).font(.callout)
+    private func addLink(bind: Bool) -> some View {
+        let draft = ChatDraft(address: address, title: title, claudeOnly: bind)
+        let invalidURL = !address.isEmpty && draft.provider == nil && (focus != .url || checkedURL)
+        let invalidTitle = !title.isEmpty && !draft.validTitle
+        let canSave = draft.conversation != nil
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text("Conversation URL").font(.system(size: 12, weight: .semibold))
+                    Spacer()
+                    if let provider = draft.provider {
+                        Label(provider.rawValue, systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.pulseAccent)
+                    }
+                }
+                ConnectionField(icon: "link", focused: focus == .url, invalid: invalidURL) {
+                    TextField("Conversation URL", text: $address,
+                              prompt: Text(bind ? "https://claude.ai/code/…" : "Paste a private conversation link"))
+                        .labelsHidden().focused($focus, equals: .url).accessibilityLabel("Conversation URL")
+                        .autocorrectionDisabled()
+                        .onSubmit {
+                            checkedURL = true
+                            focus = draft.provider == nil ? .url : .title
+                        }
+                    if address.isEmpty {
+                        Button {
+                            guard let text = NSPasteboard.general.string(forType: .string),
+                                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                                error = "Copy a conversation link first."
+                                return
+                            }
+                            error = ""
+                            address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                            checkedURL = true
+                            focus = ChatDraft(address: address, title: title, claudeOnly: bind).provider == nil ? .url : .title
+                        } label: {
+                            Text("Paste").font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.pulseAccent).padding(.horizontal, 9).frame(height: 23)
+                                .background(Color.pulseAccent.opacity(0.09), in: Capsule()).contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain).clickable()
+                        .accessibilityLabel("Paste conversation URL")
+                    } else {
+                        Button {
+                            address = ""
+                            checkedURL = false
+                            focus = .url
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }.buttonStyle(.plain).clickable().accessibilityLabel("Clear conversation URL")
+                    }
+                }
+                .background { Color.clear.contentShape(Rectangle()).onTapGesture { focus = .url } }
+                if invalidURL {
+                    fieldError(bind ? "Use a private claude.ai/code/ link without extra parameters."
+                               : "Use a private chatgpt.com/c/ or claude.ai/code/ link without extra parameters.")
+                }
             }
-            Spacer()
-            Button(bind ? "Link & Open" : "Save chat") { save(bind: bind) }
-                .buttonStyle(.borderedProminent).disabled(title.isEmpty || address.isEmpty)
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Chat name").font(.system(size: 12, weight: .semibold))
+                ConnectionField(icon: "tag", focused: focus == .title, invalid: invalidTitle) {
+                    TextField("Chat name", text: $title, prompt: Text("e.g. Website redesign"))
+                        .labelsHidden().focused($focus, equals: .title).accessibilityLabel("Chat name")
+                        .onSubmit {
+                            if canSave { save(bind: bind) }
+                            else if draft.provider == nil { focus = .url }
+                        }
+                }
+                .background { Color.clear.contentShape(Rectangle()).onTapGesture { focus = .title } }
+                if invalidTitle { fieldError("Choose a shorter name with at least one visible character.") }
+            }
+            HStack(spacing: 12) {
+                if model.paired {
+                    Toggle(isOn: $share) {
+                        Text("Share with paired devices while online")
+                    }
+                    .toggleStyle(.switch).controlSize(.small).font(.callout)
+                }
+                Spacer(minLength: 0)
+                Button(bind ? "Link & Open" : "Save chat") { save(bind: bind) }
+                    .buttonStyle(PulseAction(primary: true)).disabled(!canSave)
+            }
         }
+        .onChange(of: address) { old, value in
+            if value.isEmpty { checkedURL = false }
+            else {
+                if value.count > old.count + 1 { checkedURL = true }
+                error = ""
+            }
+        }
+        .onChange(of: title) { if !title.isEmpty { error = "" } }
+    }
+
+    private func fieldError(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.circle")
+            .font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var bookmarks: some View {
-        Text("Pick up a conversation").font(.headline)
-        Text(
-            "Paste a private ChatGPT or Claude Code URL from your browser. Saved chats are shortcuts, with no activity tracking. Public share links aren’t accepted."
-        ).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Add a shortcut").font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            Text("Use a private link from ChatGPT or Claude Code to reopen a conversation.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         addLink(bind: false)
         Divider()
         ForEach(model.saved.links + model.shared) { link in
@@ -270,11 +414,27 @@ struct ConnectionsView: View {
                     }
                     .buttonStyle(.plain).help("Remove saved link")
                 }
-                Button("Open") { open(link.url) }.help(link.url?.absoluteString ?? "")
+                Button("Open") { open(link.url) }.buttonStyle(PulseAction()).help(link.url?.absoluteString ?? "")
             }
         }
         if model.saved.links.isEmpty && model.shared.isEmpty {
-            Button("Open ChatGPT") { open(URL(string: "https://chatgpt.com/")) }
+            HStack(spacing: 14) {
+                Label("Saved chats aren’t tracked", systemImage: "lock")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                ForEach([Conversation.Provider.chatGPT, .claude], id: \.self) { provider in
+                    Button {
+                        open(URL(string: provider == .chatGPT ? "https://chatgpt.com/" : "https://claude.ai/code"))
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(provider.rawValue)
+                            Image(systemName: "arrow.up.right").font(.caption)
+                        }
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Color.pulseAccent).clickable()
+                    .accessibilityLabel("Open " + provider.rawValue)
+                }
+            }.font(.callout)
         }
     }
 
@@ -332,7 +492,7 @@ struct ConnectionsView: View {
             }
             Button("Set up machine…") {
                 selected = id
-                tab = 2
+                tab = .machines
             }
         }
     }
