@@ -1,10 +1,12 @@
 # Chimebar
 
-**Upgrading from AgentPulse?** Quit AgentPulse before opening Chimebar. The apps share the same identity, settings and pairing files. Keep only one copy enabled at login. Existing Linux collectors can stay connected.
-
 Keep an eye on T3 Code, Claude Code and Codex from the macOS menu bar. See which sessions are working, which need a reply and which just finished. Click a session to reopen it or see the available ways to continue.
 
+The Mac app and Linux collector are open source under [Apache 2.0](LICENSE). Local monitoring is free and needs no account. [Hosted sync](https://chimebar.com/) is a separate private beta. You can build and use the app without an invitation.
+
 <img src="docs/dashboard.png" width="392" alt="Chimebar with demo sessions grouped by machine and status">
+
+**Upgrading from AgentPulse?** Quit AgentPulse before opening Chimebar. The apps share the same identity, settings and pairing files. Keep only one copy enabled at login. Existing Linux collectors can stay connected.
 
 ## Build and try it
 
@@ -58,7 +60,7 @@ Click an input, failure or completion notification to open its thread, just like
 
 ## What's included
 
-This repository contains the Mac app, local monitoring, dashboard, alerts, portable collector and client-side sync and account code. Local monitoring works without an account. The optional Chimebar hosted service handles sign-in, device approval, encrypted activity delivery and subscription access. Its server implementation and deployment tools are maintained separately. The hosted service is in private beta. Building the clients does not grant hosted access. The default builds use the beta service. Production packaging uses `AGENTPULSE_CHANNEL=production` for the app and collector. Existing beta pairings stay on their original service until you sign out and pair again.
+This repository contains the Mac app, local monitoring, dashboard, alerts, portable collector and client-side sync and account code. Local monitoring works without an account. The optional Chimebar hosted service handles sign-in, device approval, encrypted activity delivery and subscription access. Its server implementation and deployment tools are maintained separately. The hosted service is in private beta. Building the clients does not grant hosted access. The default builds use the earlier service, which now accepts new devices only for existing groups. If you have a current Chimebar invitation, build with `AGENTPULSE_CHANNEL=production ./scripts/build.sh` and follow [setup on your Mac](https://chimebar.com/setup.html). Existing pairings stay on their original service. Keep an approved Mac connected to the earlier service until you are ready to move all your devices. Removing its last Mac closes that group.
 
 | Source | What Chimebar checks |
 | --- | --- |
