@@ -219,9 +219,11 @@ struct CollectorSetup: View {
                     }
                     Spacer()
                     Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                        .buttonStyle(PulseAction(primary: true))
                 }
             }
         }
+        .buttonStyle(PulseAction())
         .padding(24).frame(width: 552, height: 474)
         .background(Color(nsColor: .windowBackgroundColor))
         .interactiveDismissDisabled(model.busy != nil)
@@ -299,7 +301,7 @@ struct CollectorSetup: View {
         } else if !report.managed {
             Text(report.device == nil ? "Install the collector, then connect this workspace with your Chimebar account." :
                  "Your existing pairing will be reused. The new version runs in the background after SSH disconnects.")
-            Button(report.newest == nil ? "Install Collector \(version)…" : "Update to \(version)…") { confirm = .install }.buttonStyle(.borderedProminent)
+            Button(report.newest == nil ? "Install Collector \(version)…" : "Update to \(version)…") { confirm = .install }.buttonStyle(PulseAction(primary: true))
                 .disabled(model.busy != nil)
         } else {
             if let summary = report.summary { Text(summary).font(.callout).foregroundStyle(.secondary) }
@@ -312,7 +314,7 @@ struct CollectorSetup: View {
             }
             HStack {
                 if report.device == nil {
-                    Button("Pair Workspace…") { run(.pair) }.buttonStyle(.borderedProminent)
+                    Button("Pair Workspace…") { run(.pair) }.buttonStyle(PulseAction(primary: true))
                 } else {
                     Button(report.running ? "Stop" : "Start") { run(report.running ? .stop : .background) }
                     Button(report.startup ? "Disable Autostart…" : "Enable Autostart…") {
@@ -335,14 +337,13 @@ struct CollectorSetup: View {
                     SecureField("One-time code", text: $model.code).focused($editing)
                 }.onTapGesture { editing = true }
                 Button("Paste") { model.code = NSPasteboard.general.string(forType: .string) ?? "" }
-                    .buttonStyle(PulseAction())
             }
-            Button("Continue") { model.redeem() }.buttonStyle(.borderedProminent).disabled(model.code.isEmpty)
+            Button("Continue") { model.redeem() }.buttonStyle(PulseAction(primary: true)).disabled(model.code.isEmpty)
         } else if let approval = model.approval {
             Text("Approve \(model.host)?").font(.headline)
             Text(approval.fingerprint).font(.system(size: 26, weight: .medium, design: .monospaced))
             Text("Approve only a workspace you trust. Chimebar will verify this fingerprint against the pending request and share the group encryption key. The collector can publish activity but cannot manage devices.")
-            Button("Approve and Start") { model.approve(controller) }.buttonStyle(.borderedProminent).disabled(model.waiting)
+            Button("Approve and Start") { model.approve(controller) }.buttonStyle(PulseAction(primary: true)).disabled(model.waiting)
         }
     }
 }

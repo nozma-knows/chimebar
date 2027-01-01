@@ -118,6 +118,7 @@ struct BillingSummary: View {
                     Text("Recent invoices").font(.title3.bold())
                     Spacer()
                     Button("Done") { showHistory = false }.keyboardShortcut(.defaultAction)
+                        .buttonStyle(PulseAction(primary: true))
                 }
                 Divider()
                 ScrollView {

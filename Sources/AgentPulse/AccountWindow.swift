@@ -221,7 +221,7 @@ private struct AccountView: View {
                 }
                 #endif
                 Button("Sign In with Browser…", action: model.signIn)
-                    .controlSize(.large).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction)
             case .browser, .connecting:
                 ProgressView()
                 if case .browser = model.step { Text("Complete sign-in in your browser.") }
@@ -240,6 +240,7 @@ private struct AccountView: View {
                 Text(error).foregroundStyle(.red).font(.callout)
             }
         }
+        .buttonStyle(PulseAction())
         .multilineTextAlignment(.center).padding(22).frame(width: 428).fixedSize()
         .alert("Sign out of Chimebar on this Mac?", isPresented: $signOut) {
             Button("Cancel", role: .cancel) {}
@@ -282,7 +283,7 @@ private struct AccountView: View {
                     Spacer()
                     Button("View Plan…") {
                         model.dismiss(then: model.onPlan)
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(PulseAction(primary: true))
                 }
             } else if let name = model.approvedName {
                 Label("Approved \(name). Set up access when it comes online.", systemImage: "checkmark.circle.fill")
@@ -304,7 +305,7 @@ private struct AccountView: View {
                             Spacer()
                             if device.pending {
                                 Button("Decline") { model.perform(device) }
-                                Button("Review") { selected = device }.buttonStyle(.borderedProminent)
+                                Button("Review") { selected = device }.buttonStyle(PulseAction(primary: true))
                             } else if device.id != model.currentID {
                                 Button("Remove") { selected = device }
                             }
@@ -316,11 +317,12 @@ private struct AccountView: View {
                 Button("Sign Out…") { signOut = true }
                 Spacer()
                 if !model.syncPaused && (model.approvedName != nil || model.devices.contains(where: { !$0.pending && $0.id != model.currentID })) {
-                    Button("Set up access…") {
+                    Button("Set Up Access…") {
                         model.dismiss(then: model.onSetup)
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(PulseAction(primary: true))
                 }
-                Button("Done") { model.dismiss() }
+                Button("Done") { model.dismiss() }.keyboardShortcut(.cancelAction)
+                    .buttonStyle(PulseAction(primary: true))
             }
         }.multilineTextAlignment(.leading).disabled(model.busy)
     }

@@ -156,10 +156,11 @@ private struct PairingView: View {
                 Spacer()
                 Button("Cancel", action: model.cancel).keyboardShortcut(.cancelAction).disabled(model.saving)
                 if case .review = model.step {
-                    Button("Pair This Mac", action: model.confirm).buttonStyle(.borderedProminent)
+                    Button("Pair This Mac", action: model.confirm).buttonStyle(PulseAction(primary: true))
                 }
             }
         }
+        .buttonStyle(PulseAction())
         .multilineTextAlignment(.center)
         .padding(20)
         .frame(width: 424)

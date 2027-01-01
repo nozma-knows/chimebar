@@ -46,10 +46,16 @@ final class CollectorTests: XCTestCase {
             view.layoutSubtreeIfNeeded()
             XCTAssertEqual(view.bounds.size, NSSize(width: 552, height: 474))
             if let path = ProcessInfo.processInfo.environment["AGENTPULSE_SETUP_SNAPSHOTS"] {
-                let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-                view.cacheDisplay(in: view.bounds, to: image)
-                try image.representation(using: .png, properties: [:])?.write(to:
-                    URL(fileURLWithPath: path).appendingPathComponent("VM-" + page + ".png"))
+                for dark in [false, true] {
+                    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                    try await Task.sleep(for: .milliseconds(100))
+                    view.layoutSubtreeIfNeeded()
+                    let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                    view.cacheDisplay(in: view.bounds, to: image)
+                    let name = "VM-" + page + (dark ? "-dark" : "") + ".png"
+                    try image.representation(using: .png, properties: [:])?.write(to:
+                        URL(fileURLWithPath: path).appendingPathComponent(name))
+                }
             }
         }
         model.reset()

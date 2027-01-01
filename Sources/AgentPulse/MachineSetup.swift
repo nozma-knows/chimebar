@@ -36,7 +36,7 @@ struct MachineSetup: View {
                         }
                     }.labelsHidden().accessibilityLabel("Machine").disabled(dirty)
                     if dirty {
-                        Button("Revert") { load() }
+                        Button("Revert") { load() }.buttonStyle(PulseAction())
                     } else if model.hosts[id] != nil {
                         Label("Online", systemImage: "circle.fill").font(.caption).foregroundStyle(.green)
                     }
@@ -66,7 +66,7 @@ struct MachineSetup: View {
                         }
                         Spacer()
                         if let next = model.unreviewed.first(where: { $0 != id }), !returning {
-                            Button("Save & Next") { if save(id) { selected = next } }
+                            Button("Save & Next") { if save(id) { selected = next } }.buttonStyle(PulseAction())
                         }
                         Button(
                             returning

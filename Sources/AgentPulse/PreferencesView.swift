@@ -494,18 +494,26 @@ struct PreferencesView: View {
         }
     }
 
+    private func machineRow(_ title: String, detail: String, button: String,
+                            action: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).fontWeight(.semibold)
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button(action: action) {
+                Text(button).fixedSize().frame(minWidth: controller.signedIn ? 144 : nil)
+            }.buttonStyle(PulseAction(primary: true))
+        }
+    }
+
     private var machines: some View {
         SettingsGroup {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(controller.signedIn ? "Chimebar account" : controller.syncSummary == nil ? "This Mac only" : "File sync")
-                        .fontWeight(.semibold)
-                    Text(controller.syncSummary ?? "Activity stays on this Mac.").foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(controller.signedIn ? "Account & Devices…" : "Sign In…") { controller.showAccount() }
-                    .buttonStyle(PulseAction(primary: true))
-            }
+            machineRow(controller.signedIn ? "Chimebar account" : controller.syncSummary == nil ? "This Mac only" : "File sync",
+                       detail: controller.syncSummary ?? "Activity stays on this Mac.",
+                       button: controller.signedIn ? "Account & Devices…" : "Sign In…") { controller.showAccount() }
             Divider()
             if controller.collectorAccess?.needsServiceMigration == true {
                 Text("This Mac is still connected to the earlier beta. Keep it signed in until you’re ready to pair all devices again.")
@@ -513,6 +521,7 @@ struct PreferencesView: View {
             }
             if controller.pendingDevices > 0 {
                 Button("Review device request…") { controller.showAccount() }
+                    .buttonStyle(PulseAction(primary: true))
             }
             Text(controller.signedIn
                  ? "To add a Mac, sign in there with the same account and approve it here."
@@ -523,22 +532,17 @@ struct PreferencesView: View {
                     .buttonStyle(PulseAction(primary: true))
             }
             if controller.signedIn {
-                HStack {
-                    Label("Linux workspace", systemImage: "terminal")
-                    Spacer()
-                    Button("Add or Manage VM…") { showCollector = true }
-                }
+                Divider()
+                machineRow("Linux workspace", detail: "Monitor a VM over SSH.",
+                           button: "Add or Manage VM…") { showCollector = true }
             }
             if controller.syncSummary == nil {
                 Divider()
                 Button("Pair with a file…") { controller.pair() }.buttonStyle(.plain).foregroundStyle(Color.pulseAccent).clickable()
             } else {
                 Divider()
-                HStack {
-                    Text("Opening remote sessions requires separate access.").font(.callout).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Set Up Access…") { controller.showMachineSetup() }
-                }
+                machineRow("Remote access", detail: "Open sessions on another machine.",
+                           button: "Set Up Access…") { controller.showMachineSetup() }
             }
         }
     }
@@ -720,26 +724,5 @@ struct ConnectionField<Content: View>: View {
             .allowsHitTesting(false))
         .background(shape.inset(by: -2).fill(focused ? Color.pulseAccent.opacity(0.10) : .clear).allowsHitTesting(false))
         .onHover { hovering = $0 }
-    }
-}
-
-struct PulseAction: ButtonStyle {
-    var primary = false
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var enabled
-    @State private var hovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        let dark = scheme == .dark
-        let fill = primary ? (dark ? mint : Color.pulseInk) : Color.primary.opacity(0.065)
-        configuration.label
-            .font(.system(size: 13, weight: primary ? .semibold : .medium))
-            .foregroundStyle(primary ? (dark ? Color.pulseInk : .white) : Color.primary)
-            .padding(.horizontal, primary ? 16 : 12).frame(height: primary ? 33 : 29)
-            .background(fill, in: Capsule())
-            .overlay(Capsule().fill(Color.primary.opacity(configuration.isPressed ? 0.15 : hovered ? 0.075 : 0))
-                .allowsHitTesting(false))
-            .opacity(enabled ? 1 : 0.5).contentShape(Capsule())
-            .onHover { hovered = $0 }.clickable(enabled)
     }
 }
