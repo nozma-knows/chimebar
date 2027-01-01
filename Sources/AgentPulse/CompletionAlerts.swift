@@ -13,7 +13,7 @@ enum CompletionBanners: Int {
         return defaults.bool(forKey: "alerts") ? .discreet : .off
     }
 
-    func request(for item: Completions.Item) -> UNNotificationRequest? {
+    func request(for item: Completions.Item, sound: Bool = true) -> UNNotificationRequest? {
         guard self != .off else { return nil }
         let row = item.session
         let content = UNMutableNotificationContent()
@@ -24,7 +24,7 @@ enum CompletionBanners: Int {
         } else {
             content.body = "A session finished. Click to continue."
         }
-        content.sound = .default
+        content.sound = sound ? .default : nil
         return UNNotificationRequest(identifier: item.id, content: content, trigger: nil)
     }
 }
@@ -32,7 +32,7 @@ enum CompletionBanners: Int {
 extension Controller: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         willPresent notification: UNNotification, withCompletionHandler completion: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completion([.banner, .sound, .list])
+        completion(notification.request.content.sound == nil ? [.banner, .list] : [.banner, .sound, .list])
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,

@@ -16,7 +16,7 @@ struct CapsuleView: View {
             HStack(spacing: 10) {
                 if model.demo { Text("DEMO").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.soft) }
                 HStack(spacing: 7) {
-                    PulseMark(onDarkSurface: true)
+                    ActivityMark(motion: model.motion)
                     Text("\(model.snapshot.running)")
                 }
                 Capsule().fill(.white.opacity(0.19)).frame(width: 1, height: 13)
@@ -240,7 +240,7 @@ struct Dashboard: View {
         HStack(spacing: 3) {
             Button { model.togglePin() } label: {
                 HStack(spacing: 8) {
-                    PulseMark(onDarkSurface: true)
+                    ActivityMark(motion: model.motion)
                     Text("Chimebar").font(.system(size: 16, weight: .semibold)).tracking(-0.5)
                         .fixedSize()
                     Spacer(minLength: 0)
@@ -263,7 +263,9 @@ struct Dashboard: View {
             }
             IconButton(symbol: model.pinned ? "pin.fill" : "pin", hint: model.pinned ? "Unpin" : "Pin open",
                        selected: model.pinned) { model.togglePin() }
-            IconButton(symbol: "ellipsis", hint: "Sources and options") { model.showOptions() }
+            if !model.demo {
+                IconButton(symbol: "gearshape", hint: "Settings") { model.showSettings() }
+            }
             IconButton(symbol: "chevron.up", hint: "Collapse") { model.closePanel() }
         }.padding(.leading, 10).padding(.trailing, 3).frame(height: 42)
             .background(alignment: .topLeading) {
@@ -417,6 +419,11 @@ struct Dashboard: View {
                 if model.pendingDevices > 0 {
                     Button("Review device request…") { model.showAccount() }
                         .buttonStyle(PressFeedback()).clickable().foregroundStyle(Color.amberPulse)
+                } else if !model.demo && model.message == nil {
+                    Button(footer) {
+                        if snapshot.issues.isEmpty { model.showMachines() } else { model.showSources() }
+                    }.buttonStyle(PressFeedback()).clickable().lineLimit(1)
+                        .help(snapshot.issues.isEmpty ? "Manage machines" : "Check sources")
                 } else { Text(model.message ?? footer).lineLimit(1) }
                 Spacer()
                 if !model.demo {
@@ -425,6 +432,7 @@ struct Dashboard: View {
                             .buttonStyle(PressFeedback()).clickable().foregroundStyle(Color.mintPulse)
                             .fixedSize().help("Choose how to continue sessions on connected machines")
                     }
+                    IconButton(symbol: "ellipsis", hint: "More options") { model.showOptions() }
                     IconButton(symbol: "arrow.clockwise",
                                hint: "Refresh · Last checked " + snapshot.checked.formatted(date: .omitted, time: .standard)) {
                         model.refresh(force: true)
@@ -446,5 +454,67 @@ struct Dashboard: View {
         }
         if let summary = model.syncSummary { return summary }
         return "3 sources connected  ·  \(snapshot.projects) T3 project\(snapshot.projects == 1 ? "" : "s")"
+    }
+}
+
+extension AgentMark.State {
+    init(_ snapshot: Snapshot) {
+        if snapshot.rows.contains(where: { $0.phase.group == .attention }) { self = .attention }
+        else if snapshot.running > 0 { self = .working }
+        else if snapshot.completed > 0 && !snapshot.hasActivity { self = .done }
+        else { self = .idle }
+    }
+}
+
+/// One clock for the template image and visible marks. Stop entirely once settled.
+@MainActor final class MarkMotion: ObservableObject {
+    @Published private(set) var mark = AgentMark()
+    private var state = AgentMark.State.idle
+    private var task: Task<Void, Never>?
+    weak var button: NSStatusBarButton?
+
+    func update(_ next: AgentMark.State, animate: Bool = true) {
+        guard next != state else { return }
+        state = next
+        task?.cancel()
+        let start = mark
+        guard animate, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            display(start.morph(to: next, after: 3))
+            return
+        }
+        task = Task { [weak self] in
+            let begin = ProcessInfo.processInfo.systemUptime
+            let duration: Double = switch next {
+            case .idle: 1
+            case .done: 1.35
+            case .attention: 2.3
+            case .working: 3.5
+            }
+            while !Task.isCancelled, let self {
+                let t = ProcessInfo.processInfo.systemUptime - begin
+                let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                self.display(start.morph(to: next, after: reduce ? 3 : t))
+                if t >= duration || reduce { break }
+                try? await Task.sleep(for: .milliseconds(32))
+            }
+        }
+    }
+
+    private func display(_ value: AgentMark) {
+        mark = value
+        button?.image = AgentMark.menuImage(value)
+    }
+}
+
+struct ActivityMark: View {
+    @ObservedObject var motion: MarkMotion
+    var body: some View {
+        let t = Double(motion.mark.warmth)
+        motion.mark.fill(LinearGradient(colors: [
+            Color(red: 0.81 + 0.19*t, green: 1 - 0.04*t, blue: 0.94 - 0.16*t),
+            Color(red: 0.40 + 0.60*t, green: 0.97 - 0.21*t, blue: 0.80 - 0.44*t),
+            Color(red: 0.10 + 0.87*t, green: 0.73 - 0.23*t, blue: 0.74 - 0.55*t)
+        ], startPoint: .topLeading, endPoint: .bottomTrailing))
+        .frame(width: 21, height: 20).accessibilityHidden(true)
     }
 }

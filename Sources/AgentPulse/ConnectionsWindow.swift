@@ -49,14 +49,13 @@ struct SavedConnections: Codable {
     private var scope = "local"
     var paired: Bool { scope != "local" }
     var onChange: (() -> Void)?
-    private var window: NSWindow?
+
     private var store: String { "connections." + scope }
     var outgoing: [Conversation] { saved.links.filter { saved.shared.contains($0.id) } }
 
     func load(_ scope: String = "local") {
         self.scope = scope
-        window?.close()
-        window = nil
+
         suggestions = [:]
         hosts = [:]
         routes = [:]
@@ -95,21 +94,9 @@ struct SavedConnections: Codable {
         onChange?()
     }
 
-    func show(row: Session? = nil, machines: Bool = false, host: UUID? = nil) {
-        let panel =
-            window ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        panel.title = machines ? "Machine Setup" : row == nil ? "Chimebar Connections" : "Continue a session"
-        panel.isReleasedWhenClosed = false
-        panel.contentView = NSHostingView(rootView: ConnectionsView(model: self, row: row, machines: machines, host: host))
-        panel.setContentSize(NSSize(width: 508, height: 608))
-        if window == nil { panel.center() }
-        window = panel
-        NSApp.activate()
-        panel.makeKeyAndOrderFront(nil)
-    }
 }
 
-private struct ConnectionsView: View {
+struct ConnectionsView: View {
     @ObservedObject var model: Connections
     let row: Session?
     @State private var tab: Int
@@ -120,9 +107,10 @@ private struct ConnectionsView: View {
     @State private var daemon = true
     @State private var error = ""
     @State private var confirm: String?
-    @State private var editingMachine = false
+    @Binding var editingMachine: Bool
 
-    init(model: Connections, row: Session?, machines: Bool, host: UUID?) {
+    init(model: Connections, row: Session?, machines: Bool, host: UUID?, editing: Binding<Bool>) {
+        _editingMachine = editing
         self.model = model
         self.row = row
         _tab = State(initialValue: machines ? 2 : row == nil ? 1 : 0)
@@ -134,16 +122,10 @@ private struct ConnectionsView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            HStack {
-                PulseMark()
-                Text(tab == 2 ? "Machine setup" : "Connections").font(.title2.bold())
-                Spacer()
-                Button("Done") { NSApp.keyWindow?.close() }.keyboardShortcut(.cancelAction).disabled(editingMachine)
-            }
             Picker("Destination", selection: $tab) {
                 if row != nil { Text("Session").tag(0) }
                 Text("Saved chats").tag(1)
-                Text("Machines").tag(2)
+                Text("Remote access").tag(2)
             }.pickerStyle(.segmented).labelsHidden().disabled(editingMachine)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -158,8 +140,7 @@ private struct ConnectionsView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(3)
             }
             if !error.isEmpty { Text(error).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
-        }.padding(22).frame(width: 508, height: 608)
-            .background(Color(nsColor: .windowBackgroundColor))
+        }
             .onChange(of: tab) { error = "" }
             .alert(
                 "Run this command in Terminal?",

@@ -11,6 +11,8 @@ final class CompletionBannerTests: XCTestCase {
         let item = try XCTUnwrap(list.record(row, now: now))
         XCTAssertNil(CompletionBanners.off.request(for: item))
         let request = try XCTUnwrap(CompletionBanners.discreet.request(for: item))
+        XCTAssertNotNil(request.content.sound)
+        XCTAssertNil(CompletionBanners.detailed.request(for: item, sound: false)?.content.sound)
         XCTAssertEqual(request.identifier, item.id)
         XCTAssertNotNil(UUID(uuidString: request.identifier))
         XCTAssertFalse(request.content.body.contains("Private"))

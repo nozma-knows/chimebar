@@ -41,9 +41,12 @@ final class AccountWindow: NSObject, NSWindowDelegate, ASWebAuthenticationPresen
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window }
 
-    func show() {
+    func show(attachedTo parent: NSWindow? = nil) {
         NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        if let parent {
+            window.appearance = parent.appearance
+            parent.beginSheet(window) { [weak self] _ in self?.window.close() }
+        } else { window.makeKeyAndOrderFront(nil) }
         reload()
     }
 
@@ -154,7 +157,7 @@ final class AccountWindow: NSObject, NSWindowDelegate, ASWebAuthenticationPresen
                     credentials = nil
                     busy = false
                     onSwitch?(nil)
-                    window.close()
+                    dismiss()
                 }
             } catch {
                 busy = false
@@ -163,7 +166,18 @@ final class AccountWindow: NSObject, NSWindowDelegate, ASWebAuthenticationPresen
         }
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool { !busy }
+    private var afterDismissal: (() -> Void)?
+    func dismiss(then action: (() -> Void)? = nil) {
+        afterDismissal = action
+        if let parent = window.sheetParent { parent.endSheet(window) }
+        else { window.close() }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if busy { return false }
+        if window.sheetParent != nil { dismiss(); return false }
+        return true
+    }
     func windowWillClose(_ notification: Notification) {
         closed = true
         session?.cancel()
@@ -171,6 +185,9 @@ final class AccountWindow: NSObject, NSWindowDelegate, ASWebAuthenticationPresen
         job?.cancel()
         window.contentView = nil
         onClose?()
+        // AppKit detaches the old sheet after the close notification returns.
+        if let action = afterDismissal { DispatchQueue.main.async { action() } }
+        afterDismissal = nil
     }
 }
 
@@ -209,13 +226,13 @@ private struct AccountView: View {
                 ProgressView()
                 if case .browser = model.step { Text("Complete sign-in in your browser.") }
                 else { Text("Connecting this Mac…") }
-                Button("Cancel") { model.window.performClose(nil) }.disabled(model.busy)
+                Button("Cancel") { model.dismiss() }.disabled(model.busy)
             case .waiting(let fingerprint):
                 Text("Approve this Mac").font(.title2.bold())
                 Text(fingerprint).font(.system(size: 28, weight: .semibold, design: .monospaced))
                 Text("On a connected Mac, right-click Chimebar in the menu bar and choose Review Device Request. Approve only if the codes match.")
                 Text("This request expires in 10 minutes.").foregroundStyle(.secondary).font(.callout)
-                Button("Cancel") { model.window.performClose(nil) }
+                Button("Cancel") { model.dismiss() }
             case .devices:
                 deviceList
             }
@@ -264,8 +281,7 @@ private struct AccountView: View {
                     Text("Local monitoring is on. Pro unlocks sync.").font(.callout)
                     Spacer()
                     Button("View Plan…") {
-                        model.onPlan?()
-                        model.window.performClose(nil)
+                        model.dismiss(then: model.onPlan)
                     }.buttonStyle(.borderedProminent)
                 }
             } else if let name = model.approvedName {
@@ -301,11 +317,10 @@ private struct AccountView: View {
                 Spacer()
                 if !model.syncPaused && (model.approvedName != nil || model.devices.contains(where: { !$0.pending && $0.id != model.currentID })) {
                     Button("Set up access…") {
-                        model.onSetup?()
-                        model.window.performClose(nil)
+                        model.dismiss(then: model.onSetup)
                     }.buttonStyle(.borderedProminent)
                 }
-                Button("Done") { model.window.performClose(nil) }
+                Button("Done") { model.dismiss() }
             }
         }.multilineTextAlignment(.leading).disabled(model.busy)
     }

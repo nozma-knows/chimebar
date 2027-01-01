@@ -22,6 +22,12 @@ This produces a locally signed universal app. Quit any existing copy before repl
 3. Click the menu bar logo to see the dashboard. Right-click for settings. Use **Display** to stack groups such as machine, project and status. The checkmark counts completed sessions over the last 15 minutes.
 4. Click a session to return to it. Support varies by provider. A remote link still requires access to the original workspace.
 
+## Dashboard and alerts
+
+The mark in the menu bar, pill and dashboard follows the combined activity on all connected machines. An input request or failure takes priority (bell), followed by running sessions (waveform). When only recent results remain, a successful completion shows a checkmark. Otherwise the mark returns to three chimes. Motion settles after each change and respects Reduce Motion. The menu bar stays monochrome.
+
+Click the dashboard gear to open **Settings → Notifications**. Input and failure alerts and completion banners start off. Enabling an alert reveals its sound switch. Both use the default macOS notification sound unless muted independently. If alerts stay silent, check macOS notification permissions, sounds and Focus. To hear only requests and failures, leave completion banners off or disable their sound. Click **Dashboard** in the sidebar to return.
+
 ## What's included
 
 This repository contains the Mac app, local monitoring, dashboard, alerts, portable collector and client-side sync and account code. Local monitoring works without an account. The optional Chimebar hosted service handles sign-in, device approval, encrypted activity delivery and subscription access. Its server implementation and deployment tools are maintained separately. The hosted service is in private beta. Building the clients does not grant hosted access. The default builds use the beta service. Production packaging uses `AGENTPULSE_CHANNEL=production` for the app and collector. Existing beta pairings stay on their original service until you sign out and pair again.

@@ -57,7 +57,8 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var completions = Completions()
     private var local = Snapshot()
     private var sync: DeviceSync?
-    private let connections = Connections()
+    let connections = Connections()
+    let motion = MarkMotion()
     private let t3Installed = URL(string: "t3code://threads").flatMap {
         NSWorkspace.shared.urlForApplication(toOpen: $0)
     } != nil
@@ -132,6 +133,21 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private var toastTask: Task<Void, Never>?
     @Published private(set) var alerts = UserDefaults.standard.bool(forKey: "alerts")
     @Published private(set) var bannerMode = CompletionBanners.current
+    @Published var attentionSound = UserDefaults.standard.object(forKey: "attentionSound") as? Bool ?? true {
+        didSet { if savesSettings { UserDefaults.standard.set(attentionSound, forKey: "attentionSound") } }
+    }
+    @Published var completionSound = UserDefaults.standard.object(forKey: "completionSound") as? Bool ?? true {
+        didSet { if savesSettings { UserDefaults.standard.set(completionSound, forKey: "completionSound") } }
+    }
+    @Published private(set) var soundDisabled = false
+    func checkNotificationSettings() {
+        guard savesSettings, Bundle.main.bundleIdentifier != nil else { return }
+        Task {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            notificationDenied = settings.authorizationStatus == .denied
+            soundDisabled = settings.authorizationStatus == .authorized && settings.soundSetting == .disabled
+        }
+    }
     @Published private(set) var requestingAlerts = false
     @Published private(set) var notificationDenied = false
     @Published private(set) var menuOnly = false
@@ -165,6 +181,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = status.button {
+            motion.button = button
             button.image = AgentMark.menuImage()
             button.imagePosition = .imageLeading
             button.target = self
@@ -241,19 +258,25 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func presentPreferences(_ page: PreferencesPage) {
         guard savesSettings else { return }
+        let anchor = panel?.isVisible == true ? panel.frame : nil
+        let screen = panel?.screen
+        let fromDashboard = expanded
         closePanel()
         if let preferences {
             preferences.show(page)
             return
         }
         let setup = PreferencesWindow(controller: self, page: page)
+        if let anchor, let screen { setup.anchor(to: anchor, on: screen) }
         setup.onClose = { [weak self] sawGuide, open in
             guard let self else { return }
             if sawGuide { FirstRun.dismiss(in: .standard) }
             preferences = nil
-            if open { openPinned() }
+            if open || fromDashboard { openPinned() }
+            else { layout() }
         }
         preferences = setup
+        panel?.orderOut(nil)
         setup.show(page)
     }
 
@@ -295,7 +318,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             for event in changes {
                 guard let row = snapshot.rows.first(where: { $0.id == event.id && $0.phase == event.phase }) else { continue }
                 if row.phase == .completed {
-                    if let item = next.record(row, now: now), let request = CompletionBanners.current.request(for: item),
+                    if let item = next.record(row, now: now), let request = bannerMode.request(for: item, sound: completionSound),
                        Bundle.main.bundleIdentifier != nil {
                         UNUserNotificationCenter.current().add(request) { _ in }
                     }
@@ -333,6 +356,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         pendingDevices = 0
         sync?.stop()
         sync = nil
+        if preferences?.page == .settings(.connections) {
+            preferences?.editingMachine = false
+            preferences?.select(.settings(.machines))
+        }
         connections.load()
         account = nil
     }
@@ -381,7 +408,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 updateStatus()
             } catch AccountError.unauthorized {
                 guard !Task.isCancelled, accountWindow?.busy != true else { return }
-                accountWindow?.window.close()
+                accountWindow?.dismiss()
                 disconnect()
             } catch {
                 if !Task.isCancelled { planError = "Couldn’t refresh your plan. Check your connection." }
@@ -394,7 +421,8 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             guard let self, !demo, !smoke else { return }
             if let accountWindow { accountWindow.show(); return }
             if let pairingWindow { pairingWindow.show(); return }
-            closePanel()
+            if preferences == nil { showMachines() }
+            guard let parent = preferences?.window, parent.attachedSheet == nil else { return }
             let setup = AccountWindow(credentials: account, replacingFile: sync != nil && account == nil)
             setup.onSwitch = { [weak self] config in
                 guard let self else { return }
@@ -405,31 +433,29 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             setup.onSetup = { [weak self] in self?.showMachineSetup() }
             setup.onClose = { [weak self] in self?.accountWindow = nil }
             accountWindow = setup
-            setup.show()
+            setup.show(attachedTo: parent)
         }
     }
 
-    @objc private func pair() {
+    @objc func pair() {
         // Let the status menu finish tracking before activating the setup window.
         DispatchQueue.main.async { [weak self] in
             guard let self, sync == nil, !demo, !smoke else { return }
             if let pairingWindow { pairingWindow.show(); return }
             if let accountWindow { accountWindow.show(); return }
-            closePanel()
+            if preferences == nil { showMachines() }
+            guard let parent = preferences?.window, parent.attachedSheet == nil else { return }
             let setup = PairingWindow { [weak self] credentials in
                 guard let self else { return }
                 pairingWindow = nil
                 if let credentials {
                     beginSync(credentials)
                     displayActivity()
-                    if !menuOnly {
-                        openPinned()
-                        toast("Pairing saved")
-                    }
+                    preferences?.select(.settings(.machines))
                 }
             }
             pairingWindow = setup
-            setup.show()
+            setup.show(attachedTo: parent)
         }
     }
 
@@ -441,6 +467,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func updateStatus() {
+        motion.update(.init(snapshot), animate: !smoke)
         let a = snapshot.running, b = snapshot.input
         let title = NSMutableAttributedString(string: demo ? " Demo" : "")
         title.append(NSAttributedString(string: " \(a)  "))
@@ -461,7 +488,12 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc private func statusClicked() {
-        if NSApp.currentEvent?.type == .rightMouseUp { showOptions() }
+        if preferences != nil && NSApp.currentEvent?.type == .rightMouseUp { preferences?.window.makeKeyAndOrderFront(nil) }
+        else if NSApp.currentEvent?.type == .rightMouseUp { showOptions() }
+        else if let preferences {
+            if let sheet = preferences.window.attachedSheet { sheet.makeKeyAndOrderFront(nil) }
+            else { preferences.window.performClose(nil) }
+        }
         else if expanded && pinned { closePanel() }
         else { openPinned() }
     }
@@ -671,6 +703,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func layout(prepare: Bool = false) {
+        guard preferences == nil else { panel.orderOut(nil); return }
         let dashboard = prepare || expanded || closing
         let screens = NSScreen.screens
         let preferred = placement.flatMap { saved in screens.first { $0.placementID == saved.display } }
@@ -715,6 +748,11 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func openCompletion(_ id: String) {
+        if id.hasPrefix("attention.") {
+            if let preferences { preferences.window.makeKeyAndOrderFront(nil) }
+            else { openPinned() }
+            return
+        }
         guard let item = completions.items.first(where: { $0.id == id }),
               Date().timeIntervalSince(item.session.updated) <= Activity.recent else {
             openPinned()
@@ -768,8 +806,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     func showConnections(for row: Session?, machines: Bool = false, host: UUID? = nil) {
         guard !demo, !smoke else { return }
         DispatchQueue.main.async { [weak self] in
-            self?.closePanel()
-            self?.connections.show(row: row, machines: machines, host: host)
+            guard let self else { return }
+            self.presentPreferences(.settings(.connections))
+            self.preferences?.openConnections(ConnectionRoute(row: row, machines: machines, host: host))
         }
     }
 
@@ -955,7 +994,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
 
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func refreshNow() { refresh(force: true) }
-    @objc private func toggleAddressSharing() {
+    @objc func toggleAddressSharing() {
         guard connections.paired else { return }
         if connections.saved.shareAddress == true {
             connections.change { $0.shareAddress = false }
@@ -1024,6 +1063,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             requestingAlerts = false
             notificationDenied = !allowed
             apply(allowed)
+            checkNotificationSettings()
             if !allowed && preferences == nil { openPinned(); toast("Allow Chimebar in System Settings → Notifications") }
         }
     }
@@ -1034,9 +1074,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         content.title = source.rawValue
         content.body = phase == .input ? "An agent needs your input." :
             "An agent run failed."
-        content.sound = .default
+        content.sound = attentionSound ? .default : nil
         UNUserNotificationCenter.current().add(UNNotificationRequest(
-            identifier: UUID().uuidString, content: content, trigger: nil)) { _ in }
+            identifier: "attention." + UUID().uuidString, content: content, trigger: nil)) { _ in }
     }
 
     private func cursorTargets(in view: NSView) -> [HandRegion] {

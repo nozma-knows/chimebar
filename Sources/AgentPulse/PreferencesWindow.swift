@@ -1,4 +1,5 @@
 import AppKit
+import PulseCore
 import ServiceManagement
 import SwiftUI
 
@@ -28,7 +29,26 @@ enum GuideStep: Int, CaseIterable {
 }
 
 enum SettingsTab: String, CaseIterable {
-    case general = "General", sources = "Sources", alerts = "Notifications", machines = "Machines", plan = "Plan"
+    case general = "General", sources = "Sources", alerts = "Notifications", machines = "Machines"
+    case connections = "Connections", plan = "Plan"
+
+    var icon: String {
+        switch self {
+        case .general: "slider.horizontal.3"
+        case .sources: "square.stack.3d.up"
+        case .alerts: "bell"
+        case .machines: "desktopcomputer"
+        case .connections: "bookmark"
+        case .plan: "creditcard"
+        }
+    }
+}
+
+struct ConnectionRoute: Equatable, Identifiable {
+    let id = UUID()
+    var row: Session?
+    var machines = false
+    var host: UUID?
 }
 
 enum PreferencesPage: Equatable {
@@ -78,13 +98,17 @@ final class PreferencesWindow: NSObject, NSWindowDelegate, ObservableObject {
     let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable],
                           backing: .buffered, defer: false)
     @Published private(set) var page: PreferencesPage
+    @Published private(set) var route = ConnectionRoute()
+    @Published var editingMachine = false
     let login: LoginItem
+    private weak var controller: Controller?
     var onClose: ((Bool, Bool) -> Void)?
     private var sawGuide = false
     private var openDashboard = false
 
     init(controller: Controller, page: PreferencesPage, login: LoginItem? = nil) {
         self.page = page
+        self.controller = controller
         self.login = login ?? LoginItem()
         super.init()
         window.delegate = self
@@ -97,6 +121,19 @@ final class PreferencesWindow: NSObject, NSWindowDelegate, ObservableObject {
         window.center()
     }
 
+    func openConnections(_ route: ConnectionRoute) {
+        guard !editingMachine, window.attachedSheet == nil else { return }
+        self.route = route
+        select(.settings(.connections))
+    }
+
+    func anchor(to rect: NSRect, on screen: NSScreen) {
+        let bounds = screen.visibleFrame
+        let x = max(bounds.minX, min(rect.midX - window.frame.width/2, bounds.maxX - window.frame.width))
+        let y = min(bounds.maxY, max(rect.maxY, bounds.minY + window.frame.height))
+        window.setFrameTopLeftPoint(NSPoint(x: x, y: y))
+    }
+
     func show(_ target: PreferencesPage) {
         select(target)
         NSApp.activate()
@@ -104,6 +141,8 @@ final class PreferencesWindow: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     func select(_ target: PreferencesPage) {
+        guard !editingMachine, window.attachedSheet == nil else { return }
+        if target != .settings(.connections) { route = ConnectionRoute() }
         sawGuide = sawGuide || target.inGuide
         page = target
         window.title = target.inGuide ? "Welcome to Chimebar" : "Chimebar Settings"
@@ -120,7 +159,22 @@ final class PreferencesWindow: NSObject, NSWindowDelegate, ObservableObject {
         window.close()
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { login.refresh() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        login.refresh()
+        controller?.checkNotificationSettings()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard editingMachine else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Discard unsaved machine changes?"
+        alert.addButton(withTitle: "Keep Editing")
+        alert.addButton(withTitle: "Discard")
+        alert.beginSheetModal(for: sender) { [weak self] result in
+            if result == .alertSecondButtonReturn { self?.window.close() }
+        }
+        return false
+    }
 
     func windowWillClose(_ notification: Notification) {
         window.contentView = nil

@@ -153,14 +153,18 @@ final class MachineSetupTests: XCTestCase {
     @MainActor
     func testSetupWindowReceivesHostAfterOpening() async throws {
         _ = NSApplication.shared
-        let model = Connections()
-        model.show(machines: true)
+        let controller = Controller()
+        let model = controller.connections
+        let settings = PreferencesWindow(controller: controller, page: .settings(.machines))
+        settings.openConnections(ConnectionRoute(machines: true))
+        settings.window.orderFrontRegardless()
         try await Task.sleep(for: .milliseconds(150))
-        let panel = try XCTUnwrap(NSApp.windows.first { $0.title == "Machine Setup" && $0.isVisible })
+        let panel = settings.window
+        XCTAssertTrue(settings.route.machines)
         defer { panel.close() }
         model.updateHosts([host: "Linux VM"], rows: [session(.t3, linked: true), session(.claude)])
         try await Task.sleep(for: .milliseconds(250))
-        XCTAssertEqual(panel.contentLayoutRect.width, 508, accuracy: 2)
+        XCTAssertEqual(panel.contentLayoutRect.width, 728, accuracy: 2)
         XCTAssertNil(panel.attachedSheet)
         XCTAssertEqual(model.unreviewed, [host])
         if let path = ProcessInfo.processInfo.environment["AGENTPULSE_CAPTURE_SETUP"],

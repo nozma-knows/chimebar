@@ -32,9 +32,12 @@ final class PairingWindow: NSObject, NSWindowDelegate, ObservableObject {
         window.center()
     }
 
-    func show() {
+    func show(attachedTo parent: NSWindow? = nil) {
         NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        if let parent {
+            window.appearance = parent.appearance
+            parent.beginSheet(window) { [weak self] _ in self?.window.close() }
+        } else { window.makeKeyAndOrderFront(nil) }
     }
 
     func chooseFile() {
@@ -76,7 +79,7 @@ final class PairingWindow: NSObject, NSWindowDelegate, ObservableObject {
                     try save(JSONEncoder().encode(credentials))
                 }.value
                 result = credentials
-                window.close()
+                dismiss()
             } catch {
                 step = .review(credentials)
                 self.error = "Couldn’t save the key in Application Support. Check your disk space and permissions."
@@ -85,10 +88,19 @@ final class PairingWindow: NSObject, NSWindowDelegate, ObservableObject {
         }
     }
 
-    func cancel() { window.performClose(nil) }
+    func cancel() {
+        if case .saving = step { return }
+        dismiss()
+    }
+
+    func dismiss() {
+        if let parent = window.sheetParent { parent.endSheet(window) }
+        else { window.close() }
+    }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if case .saving = step { return false }
+        if window.sheetParent != nil { dismiss(); return false }
         return true
     }
 

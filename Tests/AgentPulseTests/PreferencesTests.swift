@@ -7,7 +7,7 @@ import PulseCore
 
 final class PreferencesTests: XCTestCase {
     @MainActor
-    func testMenuMarkKeepsBothChimesDistinctAtMenuSize() throws {
+    func testMenuMarkKeepsThreeChimesDistinctAtMenuSize() throws {
         let image = AgentMark.menuImage()
         XCTAssertTrue(image.isTemplate)
         XCTAssertEqual(image.size, NSSize(width: 18, height: 16))
@@ -19,7 +19,7 @@ final class PreferencesTests: XCTestCase {
             XCTAssertFalse(path.contains(.init(x: CGFloat(x), y: 8)))
         }
         XCTAssertTrue(path.contains(.init(x: 9, y: 2)))
-        XCTAssertFalse(path.contains(.init(x: 9, y: 4.5)))
+        XCTAssertTrue(path.contains(.init(x: 9, y: 4.5)))
         XCTAssertTrue(path.contains(.init(x: 15, y: 4.5)))
         XCTAssertEqual(image.accessibilityDescription, "Chimebar")
         if let directory = ProcessInfo.processInfo.environment["AGENTPULSE_SETUP_SNAPSHOTS"] {
@@ -27,6 +27,52 @@ final class PreferencesTests: XCTestCase {
             let file = URL(fileURLWithPath: directory).appendingPathComponent("menu-mark.png")
             try bitmap.representation(using: .png, properties: [:])?.write(to: file)
         }
+    }
+
+    func testLogoPriorityAndAllMorphPaths() {
+        var snapshot = Snapshot()
+        XCTAssertEqual(AgentMark.State(snapshot), .idle)
+        snapshot = .dashboardDemo()
+        XCTAssertEqual(AgentMark.State(snapshot), .attention)
+        snapshot.rows.removeAll { $0.phase == .input }
+        XCTAssertEqual(AgentMark.State(snapshot), .working)
+        snapshot.rows.removeAll { $0.phase == .working }
+        XCTAssertEqual(AgentMark.State(snapshot), .done)
+        snapshot.rows[0].phase = .failed
+        XCTAssertEqual(AgentMark.State(snapshot), .attention)
+        let rect = CGRect(x: 0, y: 0, width: 100, height: 100)
+        for first in AgentMark.State.allCases {
+            let start = AgentMark().morph(to: first, after: 3)
+            for next in AgentMark.State.allCases {
+                for t in stride(from: 0.0, through: 2.5, by: 0.04) {
+                    let mark = start.morph(to: next, after: t)
+                    XCTAssertTrue(mark.points.allSatisfy { $0.count == 32 && $0.allSatisfy(\.isFinite) })
+                    XCTAssertTrue(rect.insetBy(dx: -2, dy: -2).contains(mark.path(in: rect).boundingRect))
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testAccountSheetReturnsToMachines() async throws {
+        _ = NSApplication.shared
+        let settings = PreferencesWindow(controller: Controller(), page: .settings(.machines))
+        settings.window.orderFrontRegardless()
+        defer { settings.window.close() }
+        let account = AccountWindow(credentials: nil, replacingFile: false)
+        var closed = false
+        account.onClose = { closed = true }
+        account.show(attachedTo: settings.window)
+        try await Task.sleep(for: .milliseconds(320))
+        XCTAssertTrue(settings.window.attachedSheet === account.window)
+        settings.select(.settings(.alerts))
+        XCTAssertEqual(settings.page, .settings(.machines))
+        account.dismiss(then: { settings.select(.settings(.plan)) })
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(settings.window.attachedSheet)
+        XCTAssertTrue(closed)
+        XCTAssertTrue(settings.window.isVisible)
+        XCTAssertEqual(settings.page, .settings(.plan))
     }
 
     func testDashboardDistinguishesDirectOpenFromSetupAndExternalActions() throws {
@@ -194,7 +240,7 @@ final class PreferencesTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         let view = try XCTUnwrap(window.window.contentView)
         view.layoutSubtreeIfNeeded()
-        XCTAssertEqual(view.bounds.size, NSSize(width: 604, height: 490))
+        XCTAssertEqual(view.bounds.size, NSSize(width: 728, height: 556))
         try capture(view, name: name)
     }
 

@@ -24,18 +24,24 @@ final class ConnectionsWindowTests: XCTestCase {
     @MainActor
     func testConnectionsWindowCanOpenWithoutConnecting() async throws {
         _ = NSApplication.shared
-        let model = Connections()
+        let controller = Controller()
+        let settings = PreferencesWindow(controller: controller, page: .settings(.general))
+        settings.window.orderFrontRegardless()
+        defer { settings.window.close() }
         let row = Session(.codex, UUID().uuidString, project: "", name: "Example", phase: .working, updated: Date())
         for selection in [nil, row] {
-            model.show(row: selection)
+            settings.openConnections(ConnectionRoute(row: selection))
             try await Task.sleep(for: .milliseconds(100))
-            let window = try XCTUnwrap(
-                NSApp.windows.first {
-                    $0.isVisible && $0.title == (selection == nil ? "Chimebar Connections" : "Continue a session")
-                })
-            XCTAssertEqual(window.contentLayoutRect.width, 508, accuracy: 2)
-            XCTAssertNil(window.attachedSheet)
-            window.close()
+            XCTAssertEqual(settings.page, .settings(.connections))
+            XCTAssertEqual(settings.route.row, selection)
+            XCTAssertEqual(settings.window.contentLayoutRect.width, 728, accuracy: 2)
+            XCTAssertNil(settings.window.attachedSheet)
         }
+        settings.editingMachine = true
+        settings.select(.settings(.machines))
+        XCTAssertEqual(settings.page, .settings(.connections))
+        settings.editingMachine = false
+        settings.select(.settings(.machines))
+        XCTAssertNil(settings.route.row)
     }
 }

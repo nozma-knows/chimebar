@@ -120,14 +120,14 @@ struct PreferencesView: View {
                 guide(step)
                     .id(step).transition(.opacity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 80)
                 Divider()
                 footer(step)
             case .settings(let tab):
                 settings(tab)
             }
         }
-        .frame(width: 604, height: 490)
+        .frame(width: 728, height: 556)
         .background(Color(nsColor: .windowBackgroundColor))
         .toggleStyle(.switch)
         .tint(Color.pulseAccent)
@@ -198,7 +198,7 @@ struct PreferencesView: View {
                 VStack(spacing: 6) {
                     Text("Chimebar is in your menu bar").font(.system(size: 22, weight: .semibold))
                         .tracking(-0.6).accessibilityAddTraits(.isHeader)
-                    Text("Click the logo to open the dashboard. Right-click for settings.").foregroundStyle(.secondary)
+                    Text("Open the dashboard and click the gear for settings.").foregroundStyle(.secondary)
                 }
                 SettingsGroup {
                     tip(nil, "Running", "Agents working right now")
@@ -319,6 +319,10 @@ struct PreferencesView: View {
     @ViewBuilder private var notificationControls: some View {
         Group {
             SettingSwitch("Input and failure alerts", isOn: Binding(get: { controller.alerts }, set: { _ in controller.toggleAlerts() }))
+            if !navigation.page.inGuide && controller.alerts {
+                SettingSwitch("Play a sound for input and failures", isOn: $controller.attentionSound)
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Divider()
             HStack {
                 Text("Completion banners")
@@ -328,6 +332,10 @@ struct PreferencesView: View {
                     Text("Private").tag(CompletionBanners.discreet)
                     Text("Session and machine").tag(CompletionBanners.detailed)
                 }.labelsHidden().pickerStyle(.menu).frame(width: 180)
+            }
+            if !navigation.page.inGuide && controller.bannerMode != .off {
+                SettingSwitch("Play a sound for completions", isOn: $controller.completionSound)
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }.disabled(controller.requestingAlerts)
         if controller.notificationDenied {
@@ -371,7 +379,10 @@ struct PreferencesView: View {
                     Button("Add or Manage VM…") { showCollector = true }
                 }
             }
-            if controller.syncSummary != nil {
+            if controller.syncSummary == nil {
+                Divider()
+                Button("Pair with a file…") { controller.pair() }.buttonStyle(.plain).foregroundStyle(Color.pulseAccent).clickable()
+            } else {
                 Divider()
                 HStack {
                     Text("Opening remote sessions requires separate access.").font(.callout).foregroundStyle(.secondary)
@@ -382,11 +393,65 @@ struct PreferencesView: View {
         }
     }
 
+    private func sidebar(_ tab: SettingsTab) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 7) {
+                ActivityMark(motion: controller.motion)
+                Text("Chimebar").font(.system(size: 17, weight: .semibold)).tracking(-0.6)
+            }.padding(.horizontal, 10).frame(height: 44)
+                .background { Ribbon().opacity(0.19).allowsHitTesting(false) }
+            Button { navigation.finish() } label: {
+                Label("Dashboard", systemImage: "chevron.left")
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(Color.mintPulse).clickable()
+            Divider().overlay(.white.opacity(0.12)).padding(.vertical, 9)
+            ForEach(SettingsTab.allCases, id: \.self) { item in
+                Button {
+                    navigation.select(.settings(item))
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: item.icon).frame(width: 17)
+                        Text(item.rawValue).fontWeight(item == tab ? .semibold : .regular)
+                        Spacer(minLength: 0)
+                        if item == .machines && controller.pendingDevices > 0 {
+                            Circle().fill(Color.amberPulse).frame(width: 7, height: 7)
+                        }
+                    }.frame(height: 35).padding(.horizontal, 10)
+                        .background(item == tab ? mint.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 9))
+                        .foregroundStyle(item == tab ? mint : .white.opacity(0.84)).contentShape(Rectangle())
+                }.buttonStyle(PressFeedback()).clickable().accessibilityAddTraits(item == tab ? .isSelected : [])
+            }
+            Spacer()
+            Button { navigation.select(.guide(.welcome)) } label: {
+                Label("Getting Started", systemImage: "book")
+            }.buttonStyle(.plain).foregroundStyle(Color.soft).clickable().padding(10)
+        }
+        .padding(12).frame(width: 175).foregroundStyle(.white)
+        .background(LinearGradient(colors: [Color(red: 0.11, green: 0.19, blue: 0.20), .pulseInk],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .disabled(navigation.editingMachine)
+    }
+
     private func settings(_ tab: SettingsTab) -> some View {
-        VStack(spacing: 16) {
-            Picker("Settings", selection: Binding(get: { tab }, set: { navigation.select(.settings($0)) })) {
-                ForEach(SettingsTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().controlSize(.large)
+        HStack(spacing: 0) {
+            sidebar(tab)
+            VStack(alignment: .leading, spacing: 17) {
+                HStack {
+                    Text(tab.rawValue).font(.system(size: 22, weight: .semibold)).tracking(-0.6)
+                    Spacer()
+                    Button("Done") { navigation.window.performClose(nil) }
+                        .keyboardShortcut(.cancelAction).buttonStyle(PulseAction(primary: true))
+                        .disabled(navigation.editingMachine)
+                }
+                Divider()
+                pane(tab).id(tab)
+                Spacer(minLength: 0)
+            }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private func pane(_ tab: SettingsTab) -> some View {
             switch tab {
             case .general:
                 DisplayChoice(controller: controller)
@@ -404,11 +469,30 @@ struct PreferencesView: View {
                         Button("Customize Dashboard…") { navigation.window.close(); controller.customizeView() }.buttonStyle(PulseAction())
                     }
                 }
+                updates
+            case .connections:
+                let route = navigation.route
+                ConnectionsView(model: controller.connections, row: route.row, machines: route.machines,
+                                host: route.host, editing: $navigation.editingMachine)
+                    .id(route.id)
             case .sources:
                 sourcePane
             case .alerts:
-                SettingsGroup { notificationControls }
-                BannerPreview(mode: controller.bannerMode)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        SettingsGroup {
+                            notificationControls
+                        }
+                        if controller.soundDisabled {
+                            Label("Sounds are off for Chimebar in System Settings → Notifications.", systemImage: "speaker.slash")
+                                .foregroundStyle(Color.orange).font(.callout)
+                        } else {
+                            Text("Enable an alert to choose whether it plays the default macOS sound.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        BannerPreview(mode: controller.bannerMode)
+                    }.padding(2)
+                }
             case .plan:
                 PlanView(controller: controller) { navigation.select(.settings(.machines)) }
             case .machines:
@@ -435,18 +519,19 @@ struct PreferencesView: View {
                                 }
                             }
                         }
-                        Button { controller.showConnections(for: nil) } label: {
-                            Label("Connections & Saved Chats…", systemImage: "bookmark")
-                        }.buttonStyle(PulseAction())
+                        if controller.syncSummary != nil {
+                            SettingsGroup {
+                                SettingSwitch("Share this Mac’s address", isOn: Binding(
+                                    get: { controller.connections.saved.shareAddress == true },
+                                    set: { _ in controller.toggleAddressSharing() }))
+                            }
+                        }
                     }.padding(2)
                 }
             }
-            Spacer(minLength: 0)
-            HStack {
-                Button { navigation.select(.guide(.welcome)) } label: {
-                    Label("Getting Started…", systemImage: "book")
-                }.buttonStyle(.plain).foregroundStyle(Color.pulseAccent).clickable()
-                Spacer()
+    }
+
+    @ViewBuilder private var updates: some View {
                 if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
                    Bundle.main.bundleURL.pathExtension == "app" {
                     Button { showUpdates.toggle() } label: {
@@ -458,9 +543,6 @@ struct PreferencesView: View {
                             UpdatesPanel(updates: controller.softwareUpdates)
                         }
                 }
-                Button("Done") { navigation.window.close() }.keyboardShortcut(.defaultAction).buttonStyle(PulseAction(primary: true))
-            }
-        }.padding(.horizontal, 32).padding(.vertical, 20)
     }
 }
 
