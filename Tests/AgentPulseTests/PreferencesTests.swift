@@ -54,6 +54,53 @@ final class PreferencesTests: XCTestCase {
     }
 
     @MainActor
+    func testWorkingMarkKeepsMovingUntilLastRunEnds() async throws {
+        _ = NSApplication.shared
+        let mixed = Snapshot.dashboardDemo()
+        var running = mixed
+        running.rows.removeAll { $0.phase == .input }
+        let normal = MarkMotion(), attention = MarkMotion()
+        normal.update(running, animate: true)
+        attention.update(mixed, animate: true)
+
+        // Sample past the old cutoff and across a same-state monitor refresh.
+        try await Task.sleep(for: .seconds(4))
+        let first = normal.mark, other = attention.mark
+        let image = try XCTUnwrap(AgentMark.menuImage(first).tiffRepresentation)
+        XCTAssertEqual(other.warmth, 1)
+        running.rows.removeFirst()
+        XCTAssertEqual(running.running, 1)
+        normal.update(running, animate: true)
+        attention.update(mixed, animate: true)
+        try await Task.sleep(for: .milliseconds(260))
+        XCTAssertNotEqual(first.points, normal.mark.points)
+        XCTAssertNotEqual(other.points, attention.mark.points)
+        XCTAssertNotEqual(image, AgentMark.menuImage(normal.mark).tiffRepresentation)
+
+        // Pause and resume without requiring a different session status.
+        normal.update(running, animate: false)
+        let paused = normal.mark.points
+        try await Task.sleep(for: .milliseconds(160))
+        XCTAssertEqual(paused, normal.mark.points)
+        normal.update(running, animate: true)
+        var waiting = mixed
+        waiting.rows.removeAll { $0.phase == .working }
+        attention.update(waiting, animate: true)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNotEqual(paused, normal.mark.points)
+
+        running.rows.removeAll { $0.phase == .working }
+        normal.update(running, animate: true)
+        try await Task.sleep(for: .milliseconds(2200))
+        let done = normal.mark.points, bell = attention.mark.points
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(done, normal.mark.points)
+        XCTAssertEqual(bell, attention.mark.points)
+        XCTAssertEqual(normal.mark.warmth, 0)
+        XCTAssertEqual(attention.mark.warmth, 1)
+    }
+
+    @MainActor
     func testAccountSheetReturnsToMachines() async throws {
         _ = NSApplication.shared
         let settings = PreferencesWindow(controller: Controller(), page: .settings(.machines))

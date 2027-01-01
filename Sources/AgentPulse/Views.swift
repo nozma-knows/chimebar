@@ -466,35 +466,53 @@ extension AgentMark.State {
     }
 }
 
-/// One clock for the template image and visible marks. Stop entirely once settled.
+/// One clock for the menu bar, pill and dashboard. Only running work loops.
 @MainActor final class MarkMotion: ObservableObject {
     @Published private(set) var mark = AgentMark()
     private var state = AgentMark.State.idle
+    private var running = false
+    private var animated = false
     private var task: Task<Void, Never>?
     weak var button: NSStatusBarButton?
 
-    func update(_ next: AgentMark.State, animate: Bool = true) {
-        guard next != state else { return }
+    deinit { task?.cancel() }
+
+    func update(_ snapshot: Snapshot, animate: Bool) {
+        let next = AgentMark.State(snapshot)
+        let active = snapshot.running > 0
+        guard next != state || active != running || animate != animated else { return }
         state = next
+        running = active
+        animated = animate
         task?.cancel()
         let start = mark
-        guard animate, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        guard animate else {
             display(start.morph(to: next, after: 3))
             return
         }
         task = Task { [weak self] in
             let begin = ProcessInfo.processInfo.systemUptime
+            // A new request still rings the bell. If other agents are running,
+            // return to a moving waveform while keeping the attention color.
+            let mixed = next == .attention && active
+            let bellDuration = 2.3
+            let bell = mixed ? start.morph(to: .attention, after: bellDuration) : nil
             let duration: Double = switch next {
             case .idle: 1
             case .done: 1.35
-            case .attention: 2.3
-            case .working: 3.5
+            case .attention: bellDuration
+            case .working: .infinity
             }
-            while !Task.isCancelled, let self {
+            while !Task.isCancelled {
                 let t = ProcessInfo.processInfo.systemUptime - begin
-                let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-                self.display(start.morph(to: next, after: reduce ? 3 : t))
-                if t >= duration || reduce { break }
+                if let bell, t >= bellDuration {
+                    var wave = bell.morph(to: .working, after: t - bellDuration)
+                    wave.warmth = 1
+                    self?.display(wave)
+                } else {
+                    self?.display(start.morph(to: next, after: t))
+                }
+                if !active && t >= duration { break }
                 try? await Task.sleep(for: .milliseconds(32))
             }
         }

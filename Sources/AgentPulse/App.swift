@@ -59,6 +59,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private var sync: DeviceSync?
     let connections = Connections()
     let motion = MarkMotion()
+    private var screensAsleep = false
     private let t3Installed = URL(string: "t3code://threads").flatMap {
         NSWorkspace.shared.urlForApplication(toOpen: $0)
     } != nil
@@ -212,6 +213,11 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake),
             name: NSWorkspace.didWakeNotification, object: nil)
+        for name in [NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                     NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(motionChanged(_:)),
+                                                              name: name, object: nil)
+        }
         if demo {
             grouping = SessionGrouping([.machine, .status])
             snapshot = .dashboardDemo()
@@ -466,8 +472,18 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         catch { openPinned(); toast("Could not remove saved pairing") }
     }
 
+    @objc private func motionChanged(_ note: Notification) {
+        if note.name == NSWorkspace.screensDidSleepNotification { screensAsleep = true }
+        if note.name == NSWorkspace.screensDidWakeNotification { screensAsleep = false }
+        updateMotion()
+    }
+
+    private func updateMotion() {
+        motion.update(snapshot, animate: !smoke && !screensAsleep && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
     private func updateStatus() {
-        motion.update(.init(snapshot), animate: !smoke)
+        updateMotion()
         let a = snapshot.running, b = snapshot.input
         let title = NSMutableAttributedString(string: demo ? " Demo" : "")
         title.append(NSAttributedString(string: " \(a)  "))

@@ -24,7 +24,7 @@ This produces a locally signed universal app. Quit any existing copy before repl
 
 ## Dashboard and alerts
 
-The mark in the menu bar, pill and dashboard follows the combined activity on all connected machines. An input request or failure takes priority (bell), followed by running sessions (waveform). When only recent results remain, a successful completion shows a checkmark. Otherwise the mark returns to three chimes. Motion settles after each change and respects Reduce Motion. The menu bar stays monochrome.
+The mark in the menu bar, pill and dashboard follows the combined activity on all connected machines. The waveform moves continuously while any session is running. Input requests and failures show a bell. If another session is running, the bell turns into a moving waveform that stays amber on the dashboard and pill until the request or failure clears. When only recent results remain, a successful completion shows a checkmark. Otherwise the mark returns to three chimes. Animation pauses when displays sleep or Reduce Motion is enabled. The menu bar stays monochrome.
 
 Click the dashboard gear to open **Settings → Notifications**. Input and failure alerts and completion banners start off. Enabling an alert reveals its sound switch. Both use the default macOS notification sound unless muted independently. If alerts stay silent, check macOS notification permissions, sounds and Focus. To hear only requests and failures, leave completion banners off or disable their sound. Click **Dashboard** in the sidebar to return.
 

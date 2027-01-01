@@ -65,6 +65,8 @@ struct AgentMark: Shape {
     func morph(to state: State, after seconds: TimeInterval) -> AgentMark {
         let t = CGFloat(seconds), r = min(1, t / 0.96)
         let destination = Self.pose(state, t)
+        // The waveform is continuous. Skip interpolation once the transition has finished.
+        if state == .working && r == 1 { return AgentMark(points: destination) }
         let entering = state == .attention || state == .done
         var next = self
         next.warmth += ((state == .attention ? 1 : 0) - warmth) * Self.ease(r)
