@@ -28,7 +28,11 @@ The mark in the menu bar, pill and dashboard follows the combined activity on al
 
 In **Settings → Connections → Saved chats**, paste a private ChatGPT or Claude Code link and give it a name. Press Return in the URL field to move to the name, then Return again to save. The **Paste** button reads the clipboard only when clicked. Sharing starts off.
 
-Click the dashboard gear to open **Settings → Notifications**. Input and failure alerts and completion banners start off. Enabling an alert reveals its sound switch. Both use the default macOS notification sound unless muted independently. The first time you enable an alert, choose **Allow** in the macOS prompt. If notifications are blocked, enabling an alert opens Chimebar’s system settings. You can also click **Open Settings**. Turn on **Allow Notifications** under **Notifications → Chimebar** and return to the app. Your selections are saved. Use **Send Test** to check delivery. If alerts stay silent, check sounds and Focus. To hear only requests and failures, leave completion banners off or disable their sound. Click **Dashboard** in the sidebar to return.
+Click the dashboard gear to open **Settings → Notifications**. Both alerts start off. **Needs attention** plays Chime for input requests and failed runs. **Completed** plays the softer Bloom chime when a run finishes. Use the switch to enable each alert. Use the sound menu to change its tone, choose the macOS default or select **Silent** to keep banners without audio. Earlier mutes are preserved.
+
+Press the play button to hear a sound locally, even when the alert is off. **Choose Audio File…** accepts a mono or stereo WAV or AIFF shorter than 30 seconds. Chimebar saves a PCM copy in this Mac’s `~/Library/Sounds` until you change the tone. The original stays untouched. Sound choices and files stay on this Mac.
+
+**Private** hides session, machine and project names. **Detailed** includes them. Selecting the style changes the example and future completion banners. The first time you enable an alert, choose **Allow** in the macOS prompt. If notifications are blocked, enabling an alert opens Chimebar’s system settings. You can also click **Open Settings**. Turn on **Allow Notifications** under **Notifications → Chimebar** and return to the app. Your selections are saved. Use **Send test** to check delivery for an enabled alert. If alerts stay silent, check sounds and Focus. To hear only requests and failures, leave completion banners off or disable their sound. Click **Dashboard** in the sidebar to return.
 
 ## What's included
 

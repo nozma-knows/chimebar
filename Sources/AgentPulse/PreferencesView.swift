@@ -14,6 +14,26 @@ struct SettingsGroup<Content: View>: View {
     }
 }
 
+private struct AlertSwitch: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            Capsule()
+                .fill(configuration.isOn ? Color.pulseAccent : Color.secondary.opacity(0.32))
+                .frame(width: 37, height: 22)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle().fill(.white).padding(2).frame(width: 22, height: 22)
+                        .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
+                }
+                .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: configuration.isOn)
+        }
+        .buttonStyle(.plain).clickable()
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch)
+        }
+    }
+}
+
 private struct SettingSwitch: View {
     let title: String
     @Binding var isOn: Bool
@@ -343,31 +363,132 @@ struct PreferencesView: View {
         }
     }
 
+    private var attentionEnabled: Binding<Bool> {
+        Binding(get: { controller.alerts }, set: { value in
+            if value != controller.alerts { controller.toggleAlerts() }
+        })
+    }
+
+    private var completionEnabled: Binding<Bool> {
+        Binding(get: { controller.bannerMode != .off }, set: { value in
+            controller.setBanners(value ? controller.completionStyle : .off)
+        })
+    }
+
     @ViewBuilder private var notificationControls: some View {
         notificationNotice
         Group {
-            SettingSwitch("Input and failure alerts", isOn: Binding(get: { controller.alerts }, set: { _ in controller.toggleAlerts() }))
-            if !navigation.page.inGuide && controller.alerts {
-                SettingSwitch("Play a sound for input and failures", isOn: $controller.attentionSound)
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Divider()
-            HStack {
-                Text("Completion banners")
-                Spacer()
-                Picker("Completion banners", selection: Binding(get: { controller.bannerMode }, set: controller.setBanners)) {
-                    Text("Off").tag(CompletionBanners.off)
-                    Text("Private").tag(CompletionBanners.discreet)
-                    Text("Session and machine").tag(CompletionBanners.detailed)
-                }.labelsHidden().pickerStyle(.menu).frame(width: 180)
-            }
-            if !navigation.page.inGuide && controller.bannerMode != .off {
-                SettingSwitch("Play a sound for completions", isOn: $controller.completionSound)
-                    .font(.callout).foregroundStyle(.secondary)
+            if navigation.page.inGuide {
+                SettingSwitch("Input and failure alerts", isOn: attentionEnabled)
+                Divider()
+                SettingSwitch("Completion banners", isOn: completionEnabled)
+            } else {
+                SettingsGroup {
+                    alertRow(.attention, enabled: attentionEnabled)
+                    Divider()
+                    alertRow(.completion, enabled: completionEnabled)
+                }
             }
         }.disabled(controller.requestingAlerts)
         if let message = controller.notificationFeedback {
             Text(message).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private func alertRow(_ event: AlertEvent, enabled: Binding<Bool>) -> some View {
+        let attention = event == .attention
+        let tone = controller.tone(for: event)
+        let playing = controller.previewing == event
+        let accent = attention ? Color.orange : Color.pulseAccent
+        return HStack(spacing: 10) {
+            Image(systemName: attention ? "bell.fill" : "checkmark.circle.fill")
+                .font(.system(size: 16, weight: .medium)).foregroundStyle(accent)
+                .frame(width: 34, height: 34)
+                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.title).font(.system(size: 13, weight: .semibold))
+                Text(attention ? "Input requests and failures" : "When an agent finishes")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Menu {
+                ForEach([AlertTone.chime, .bloom, .system, .silent], id: \.title) { choice in
+                    Button {
+                        controller.chooseTone(choice, for: event)
+                    } label: {
+                        if choice == tone { Label(choice.title, systemImage: "checkmark") }
+                        else { Text(choice.title) }
+                    }
+                }
+                Divider()
+                if case .custom = tone { Label("Custom", systemImage: "checkmark") }
+                Button("Choose Audio File…") { controller.importTone(for: event) }
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: tone == .silent ? "speaker.slash" : "waveform")
+                        .foregroundStyle(Color.pulseAccent)
+                    Text(tone.title).font(.system(size: 12, weight: .medium))
+                    Spacer(minLength: 2)
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10).frame(width: 142, height: 32)
+                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.1)))
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().clickable()
+            .accessibilityLabel(event.title + " sound").accessibilityValue(tone.title)
+            Button { controller.previewTone(event) } label: {
+                Image(systemName: playing ? "stop.fill" : "play.fill")
+                    .font(.system(size: 11)).padding(.leading, playing ? 0 : 2)
+                    .frame(width: 30, height: 30).background(Color.primary.opacity(0.065), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain).disabled(tone == .silent).clickable(tone != .silent)
+            .help(playing ? "Stop preview" : tone == .silent ? "Sound is off" : "Preview " + tone.title)
+            .accessibilityLabel(playing ? "Stop preview" : "Preview " + event.title + " sound")
+            Toggle(event.title, isOn: enabled).labelsHidden().toggleStyle(AlertSwitch())
+                .padding(.leading, 6)
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder private var testControls: some View {
+        if case .allowed = controller.notificationAccess {
+            HStack {
+                if controller.alerts && controller.bannerMode != .off {
+                    Menu {
+                        ForEach(AlertEvent.allCases, id: \.rawValue) { event in
+                            Button(event.title) { controller.testNotification(event) }
+                        }
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text("Send test").fontWeight(.medium)
+                            Image(systemName: "chevron.down").font(.caption)
+                        }
+                        .padding(.horizontal, 12).frame(height: 29)
+                        .background(Color.primary.opacity(0.065), in: Capsule())
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().clickable()
+                } else {
+                    Button("Send test") { controller.testNotification(controller.alerts ? .attention : .completion) }
+                        .buttonStyle(PulseAction()).disabled(!controller.alerts && controller.bannerMode == .off)
+                }
+                Spacer()
+                if controller.notificationAccess?.warning == nil {
+                    Button(action: controller.openNotificationSettings) {
+                        HStack(spacing: 4) {
+                            Text("macOS settings")
+                            Image(systemName: "arrow.up.right").font(.caption)
+                        }
+                    }.buttonStyle(.plain).foregroundStyle(Color.pulseAccent).clickable()
+                }
+            }.disabled(controller.requestingAlerts)
+        } else if controller.notificationAccess == .unrequested {
+            Text("Turn on an alert, then choose Allow when macOS asks.")
+                .font(.callout).foregroundStyle(.secondary)
         }
     }
 
@@ -507,27 +628,14 @@ struct PreferencesView: View {
             case .alerts:
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        SettingsGroup {
-                            notificationControls
-                        }
-                        if case .allowed = controller.notificationAccess {
-                            HStack {
-                                Button("Send Test", action: controller.testNotification)
-                                    .buttonStyle(PulseAction())
-                                    .disabled(controller.requestingAlerts || (!controller.alerts && controller.bannerMode == .off))
-                                Spacer()
-                                if controller.notificationAccess?.warning == nil {
-                                    Button("Notification Settings…", action: controller.openNotificationSettings)
-                                        .buttonStyle(.link)
-                                }
-                            }
-                        } else if controller.notificationAccess == .unrequested {
-                            Text("Turn on an alert, then choose Allow when macOS asks.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                        BannerPreview(mode: controller.bannerMode)
+                        notificationControls
+                        BannerPreview(style: Binding(get: { controller.completionStyle }, set: controller.setCompletionStyle),
+                                      enabled: controller.bannerMode != .off)
+                            .disabled(controller.requestingAlerts)
+                        Divider()
+                        testControls
                     }.padding(2)
-                }
+                }.onDisappear { controller.stopPreview() }
             case .plan:
                 PlanView(controller: controller) { navigation.select(.settings(.machines)) }
             case .machines:

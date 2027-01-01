@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import PulseCore
 import UserNotifications
+import UniformTypeIdentifiers
 
 @main
 enum Chimebar {
@@ -134,12 +135,83 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private var toastTask: Task<Void, Never>?
     @Published private(set) var alerts = UserDefaults.standard.bool(forKey: "alerts")
     @Published private(set) var bannerMode = CompletionBanners.current
-    @Published var attentionSound = UserDefaults.standard.object(forKey: "attentionSound") as? Bool ?? true {
-        didSet { if savesSettings { UserDefaults.standard.set(attentionSound, forKey: "attentionSound") } }
+    @Published private(set) var attentionTone = AlertEvent.attention.tone()
+    @Published private(set) var completionTone = AlertEvent.completion.tone()
+    @Published private(set) var completionStyle = CompletionBanners.preferredStyle()
+    @Published private(set) var previewing: AlertEvent?
+    private var previewSound: NSSound?
+    private var previewEnd: Task<Void, Never>?
+
+    func tone(for event: AlertEvent) -> AlertTone {
+        event == .attention ? attentionTone : completionTone
     }
-    @Published var completionSound = UserDefaults.standard.object(forKey: "completionSound") as? Bool ?? true {
-        didSet { if savesSettings { UserDefaults.standard.set(completionSound, forKey: "completionSound") } }
+
+    func chooseTone(_ tone: AlertTone, for event: AlertEvent) {
+        stopPreview()
+        notificationFeedback = nil
+        if event == .attention { attentionTone = tone } else { completionTone = tone }
+        if savesSettings { event.save(tone) }
     }
+
+    func stopPreview() {
+        previewEnd?.cancel()
+        previewEnd = nil
+        previewSound?.stop()
+        previewSound = nil
+        previewing = nil
+    }
+
+    func previewTone(_ event: AlertEvent) {
+        let stopping = previewing == event
+        stopPreview()
+        if stopping { return }
+        notificationFeedback = nil
+        let tone = tone(for: event)
+        if tone == .silent { return }
+        if tone == .system { NSSound.beep(); return }
+        guard let file = tone.file, let sound = NSSound(contentsOf: file, byReference: false), sound.play() else {
+            notificationFeedback = "Sound unavailable. Choose another sound or import the file again."
+            return
+        }
+        previewSound = sound
+        previewing = event
+        previewEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(sound.duration))
+            if !Task.isCancelled { self?.stopPreview() }
+        }
+    }
+
+    func importTone(for event: AlertEvent) {
+        guard savesSettings, let window = preferences?.window, window.attachedSheet == nil else { return }
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.wav, .aiff]
+        picker.message = "Choose a WAV or AIFF under 30 seconds. Chimebar saves a local copy in Library/Sounds until you change this sound."
+        picker.prompt = "Use Sound"
+        picker.beginSheetModal(for: window) { [weak self] result in
+            guard result == .OK, let url = picker.url, let self else { return }
+            Task {
+                do {
+                    let tone = try await Task.detached(priority: .userInitiated) {
+                        try AlertTone.imported(from: url)
+                    }.value
+                    self.chooseTone(tone, for: event)
+                } catch {
+                    self.notificationFeedback = "Choose a mono or stereo WAV or AIFF under 30 seconds."
+                }
+            }
+        }
+    }
+
+    func setCompletionStyle(_ style: CompletionBanners) {
+        guard style != .off, !requestingAlerts else { return }
+        if bannerMode == .off {
+            completionStyle = style
+            if savesSettings { UserDefaults.standard.set(style.rawValue, forKey: "completionStyle") }
+        } else {
+            setBanners(style)
+        }
+    }
+
     @Published private(set) var notificationAccess: NotificationAccess?
     @Published private(set) var requestingAlerts = false
     @Published private(set) var notificationFeedback: String?
@@ -341,7 +413,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             for event in changes {
                 guard let row = snapshot.rows.first(where: { $0.id == event.id && $0.phase == event.phase }) else { continue }
                 if row.phase == .completed {
-                    if let item = next.record(row, now: now), let request = bannerMode.request(for: item, sound: completionSound),
+                    if let item = next.record(row, now: now), let request = bannerMode.request(for: item, tone: completionTone),
                        let notificationCenter {
                         notificationCenter.add(request) { _ in }
                     }
@@ -1070,6 +1142,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
 
     func setBanners(_ mode: CompletionBanners) {
         guard notificationCenter != nil, !requestingAlerts else { return }
+        if mode != .off {
+            completionStyle = mode
+            UserDefaults.standard.set(mode.rawValue, forKey: "completionStyle")
+        }
         bannerMode = mode
         UserDefaults.standard.set(mode.rawValue, forKey: "completionBanners")
         notificationFeedback = nil
@@ -1125,7 +1201,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    func testNotification() {
+    func testNotification(_ event: AlertEvent) {
+        guard event == .attention ? alerts : bannerMode != .off else { return }
+        stopPreview()
         guard let notificationCenter, !requestingAlerts else { return }
         requestingAlerts = true
         permissionCheck?.cancel()
@@ -1134,9 +1212,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             notificationAccess = await readAccess()
             guard case .allowed = notificationAccess else { return }
             let content = UNMutableNotificationContent()
-            content.title = "Chimebar test"
+            content.title = "Chimebar test · " + event.title
             content.body = "This is a test notification. No action needed."
-            content.sound = (alerts && attentionSound) || (bannerMode != .off && completionSound) ? .default : nil
+            content.sound = tone(for: event).sound
             do {
                 try await notificationCenter.add(UNNotificationRequest(
                     identifier: "chimebar.test", content: content, trigger: nil))
@@ -1153,7 +1231,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         content.title = source.rawValue
         content.body = phase == .input ? "An agent needs your input." :
             "An agent run failed."
-        content.sound = attentionSound ? .default : nil
+        content.sound = attentionTone.sound
         notificationCenter.add(UNNotificationRequest(
             identifier: "attention." + UUID().uuidString, content: content, trigger: nil)) { _ in }
     }

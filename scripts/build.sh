@@ -17,6 +17,7 @@ trap 'rm -rf "$work"' EXIT
 bundle="$work/Chimebar.app"
 mkdir -p "$bundle/Contents/"{MacOS,Resources,Frameworks}
 ./scripts/build-icon.sh "$bundle/Contents/Resources/Chimebar.icns"
+install -m 644 Resources/Sounds/Chimebar{Chime,Bloom}.wav "$bundle/Contents/Resources/"
 exe="$bundle/Contents/MacOS/Chimebar"
 install -m 755 "$bin" "$exe"
 # SwiftPM's development rpaths point into the checkout and the build toolchain.

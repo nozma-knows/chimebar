@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 import PulseCore
 @testable import AgentPulse
@@ -51,6 +52,53 @@ final class CompletionBannerTests: XCTestCase {
         XCTAssertNotNil(NotificationAccess.blocked.warning)
     }
 
+    func testChimeDefaultsMigrationAndIndependentMutes() throws {
+        let suite = UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(AlertEvent.attention.tone(in: prefs), .chime)
+        XCTAssertEqual(AlertEvent.completion.tone(in: prefs), .bloom)
+        XCTAssertEqual(CompletionBanners.preferredStyle(in: prefs), .discreet)
+        prefs.set(false, forKey: "attentionSound")
+        prefs.set(true, forKey: "completionSound")
+        XCTAssertEqual(AlertEvent.attention.tone(in: prefs), .silent)
+        XCTAssertEqual(AlertEvent.completion.tone(in: prefs), .bloom)
+        AlertEvent.attention.save(.system, in: prefs)
+        AlertEvent.completion.save(.silent, in: prefs)
+        XCTAssertEqual(AlertEvent.attention.tone(in: prefs), .system)
+        XCTAssertNil(AlertEvent.completion.tone(in: prefs).sound)
+        XCTAssertNil(prefs.object(forKey: "completionBanners"))
+        prefs.set(CompletionBanners.detailed.rawValue, forKey: "completionBanners")
+        XCTAssertEqual(CompletionBanners.preferredStyle(in: prefs), .detailed)
+    }
+
+    func testCustomToneCreatesLocalPCMWithoutTheSourceName() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Sounds")
+        for name in ["ChimebarChime", "ChimebarBloom"] {
+            let source = resources.appendingPathComponent(name + ".wav")
+            let tone = try AlertTone.imported(from: source, folder: folder)
+            let output = try XCTUnwrap(tone.location(in: folder))
+            XCTAssertFalse(output.lastPathComponent.contains(name))
+            XCTAssertEqual(try JSONDecoder().decode(AlertTone.self, from: JSONEncoder().encode(tone)), tone)
+            let wav = try AVAudioFile(forReading: output)
+            XCTAssertEqual(wav.fileFormat.commonFormat, .pcmFormatInt16)
+            XCTAssertEqual(wav.length, try AVAudioFile(forReading: source).length)
+            XCTAssertLessThan(Double(wav.length) / wav.fileFormat.sampleRate, 2)
+        }
+        let longFile = folder.appendingPathComponent("long.wav")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+        do {
+            let writer = try AVAudioFile(forWriting: longFile, settings: format.settings)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 240000))
+            buffer.frameLength = buffer.frameCapacity
+            try writer.write(from: buffer)
+        }
+        XCTAssertThrowsError(try AlertTone.imported(from: longFile, folder: folder))
+    }
+
     func testDisclosureAndOpaqueNotificationTargets() throws {
         var list = Completions()
         let now = Date()
@@ -60,7 +108,7 @@ final class CompletionBannerTests: XCTestCase {
         XCTAssertNil(CompletionBanners.off.request(for: item))
         let request = try XCTUnwrap(CompletionBanners.discreet.request(for: item))
         XCTAssertNotNil(request.content.sound)
-        XCTAssertNil(CompletionBanners.detailed.request(for: item, sound: false)?.content.sound)
+        XCTAssertNil(CompletionBanners.detailed.request(for: item, tone: .silent)?.content.sound)
         XCTAssertEqual(request.identifier, item.id)
         XCTAssertNotNil(UUID(uuidString: request.identifier))
         XCTAssertFalse(request.content.body.contains("Private"))

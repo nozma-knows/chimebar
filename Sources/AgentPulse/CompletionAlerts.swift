@@ -69,7 +69,12 @@ enum CompletionBanners: Int {
         return defaults.bool(forKey: "alerts") ? .discreet : .off
     }
 
-    func request(for item: Completions.Item, sound: Bool = true) -> UNNotificationRequest? {
+    static func preferredStyle(in defaults: UserDefaults = .standard) -> Self {
+        if let active = Self(rawValue: defaults.integer(forKey: "completionBanners")), active != .off { return active }
+        return defaults.integer(forKey: "completionStyle") == detailed.rawValue ? .detailed : .discreet
+    }
+
+    func request(for item: Completions.Item, tone: AlertTone = .bloom) -> UNNotificationRequest? {
         guard self != .off else { return nil }
         let row = item.session
         let content = UNMutableNotificationContent()
@@ -80,7 +85,7 @@ enum CompletionBanners: Int {
         } else {
             content.body = "A session finished. Click to continue."
         }
-        content.sound = sound ? .default : nil
+        content.sound = tone.sound
         return UNNotificationRequest(identifier: item.id, content: content, trigger: nil)
     }
 }

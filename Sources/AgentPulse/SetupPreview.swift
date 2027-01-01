@@ -121,20 +121,21 @@ struct DisplayChoice: View {
     }
 }
 
-/// Changing the example never requests permission or changes the user's banner preference.
+/// This example only uses sample data. Selecting a style never enables alerts.
 struct BannerPreview: View {
-    let mode: CompletionBanners
-    @State private var example = CompletionBanners.discreet
+    @Binding var style: CompletionBanners
+    var enabled: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Banner preview").font(.headline)
+                Text("Completion banner").font(.system(size: 14, weight: .semibold))
                 Spacer()
-                Picker("Preview content", selection: $example) {
-                    Text("Private").tag(CompletionBanners.discreet)
-                    Text("Detailed").tag(CompletionBanners.detailed)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 172)
+                HStack(spacing: 2) {
+                    option(.discreet, "Private", "lock")
+                    option(.detailed, "Detailed", "text.alignleft")
+                }
+                .padding(3).background(Color.primary.opacity(0.06), in: Capsule())
             }
             ZStack {
                 BrandBackdrop()
@@ -147,7 +148,7 @@ struct BannerPreview: View {
                             Spacer()
                             Text("now").foregroundStyle(.secondary)
                         }
-                        if example == .detailed {
+                        if style == .detailed {
                             Text("Build the command palette").fontWeight(.medium)
                             Text("Atlas · Mac Studio").foregroundStyle(.secondary)
                         } else {
@@ -160,13 +161,28 @@ struct BannerPreview: View {
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.24)))
                 .shadow(color: .black.opacity(0.24), radius: 10, y: 5)
             }
-            .frame(height: 118).clipShape(RoundedRectangle(cornerRadius: 14))
-            Text("Only detailed banners include session titles, projects and machine names.")
+            .frame(height: 106).clipShape(RoundedRectangle(cornerRadius: 14))
+            Text(enabled
+                 ? (style == .detailed ? "Shows the session name, project and machine." : "Session names, projects and machines stay hidden.")
+                 : "Completion alerts are off. This style applies when you turn them on.")
                 .foregroundStyle(.secondary).font(.callout)
         }
-        .onChange(of: mode, initial: true) { _, next in
-            example = next == .detailed ? .detailed : .discreet
+    }
+
+    private func option(_ mode: CompletionBanners, _ title: String, _ icon: String) -> some View {
+        let active = style == mode
+        return Button { style = mode } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11))
+                Text(title).font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(active ? Color.pulseAccent : .secondary)
+            .frame(width: 88, height: 26)
+            .background(active ? Color(nsColor: .controlBackgroundColor) : .clear, in: Capsule())
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain).clickable()
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 

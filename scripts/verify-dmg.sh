@@ -15,6 +15,10 @@ hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg" >/dev/null
 [[ -f "$mount/.DS_Store" && -f "$mount/.background.tiff" ]]
 app="$mount/Chimebar.app"
 codesign --verify --deep --strict "$app"
+for sound in ChimebarChime.wav ChimebarBloom.wav; do
+  cmp "Resources/Sounds/$sound" "$app/Contents/Resources/$sound"
+  afinfo "$app/Contents/Resources/$sound" >/dev/null
+done
 cmp "$app/Contents/Info.plist" "$out/Chimebar.app/Contents/Info.plist"
 cmp "$app/Contents/MacOS/Chimebar" "$out/Chimebar.app/Contents/MacOS/Chimebar"
 python3 - "$app/Contents/Resources" "$out" <<'PY'
