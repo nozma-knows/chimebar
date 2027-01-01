@@ -229,6 +229,7 @@ struct ConnectionsView: View {
     // Only a locally configured, validated host and a canonical UUID can be
     // interpolated into the fixed command. Never use the remote name or title.
     private func launch(_ command: String) {
+        #if !APP_STORE
         do {
             let file = FileManager.default.temporaryDirectory.appendingPathComponent(
                 "Chimebar-" + UUID().uuidString + ".command")
@@ -247,6 +248,7 @@ struct ConnectionsView: View {
                 }
             }
         } catch { self.error = "Couldn’t prepare Terminal. Copy the command instead." }
+        #endif
     }
 
     private func save(bind: Bool) {
@@ -469,7 +471,9 @@ struct ConnectionsView: View {
             {
                 Text(cmd).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                 HStack {
+                    #if !APP_STORE
                     Button("Continue in Terminal…") { confirm = cmd }.buttonStyle(.borderedProminent)
+                    #endif
                     Button("Copy command") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(cmd, forType: .string)

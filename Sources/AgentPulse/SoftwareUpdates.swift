@@ -1,5 +1,7 @@
 import AppKit
+#if !APP_STORE
 import Sparkle
+#endif
 import SwiftUI
 
 enum Distribution {
@@ -38,6 +40,11 @@ enum Distribution {
 
 @MainActor
 final class SoftwareUpdates: ObservableObject {
+    #if APP_STORE
+    let available = false
+    func start() {}
+    func check() {}
+    #else
     private var driver: SPUStandardUpdaterController?
     @Published private(set) var automatic = false
     @Published private(set) var error: String?
@@ -68,12 +75,16 @@ final class SoftwareUpdates: ObservableObject {
     }
 
     func check() { driver?.checkForUpdates(nil) }
+    #endif
 }
 
 struct UpdatesPanel: View {
     @ObservedObject var updates: SoftwareUpdates
 
     var body: some View {
+        #if APP_STORE
+        Label("Updates are managed by the Mac App Store.", systemImage: "app.badge")
+        #else
         VStack(alignment: .leading, spacing: 12) {
             Label("Software Updates", systemImage: "arrow.triangle.2.circlepath").font(.headline)
             if updates.available {
@@ -87,5 +98,6 @@ struct UpdatesPanel: View {
             }
         }.fixedSize(horizontal: false, vertical: true).frame(width: 265, alignment: .leading)
             .padding(18).onAppear { updates.refresh() }
+        #endif
     }
 }

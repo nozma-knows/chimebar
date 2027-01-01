@@ -1,3 +1,4 @@
+#if !APP_STORE
 import AppKit
 import SwiftUI
 import PulseCore
@@ -186,3 +187,5 @@ private struct PlanActionStyle: ButtonStyle {
             .onHover { hover = $0 }
     }
 }
+
+#endif

@@ -1,3 +1,4 @@
+#if !APP_STORE
 import SwiftUI
 import PulseCore
 
@@ -347,3 +348,5 @@ struct CollectorSetup: View {
         }
     }
 }
+
+#endif

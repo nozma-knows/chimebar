@@ -85,3 +85,22 @@ public extension AccountAccess {
         return try action.destination(JSONDecoder().decode(Link.self, from: data).url)
     }
 }
+
+public extension AccountAccess {
+    func deleteAccount() async throws {
+        _ = try await post("delete-account", ["confirmation": "delete"])
+    }
+}
+
+#if APP_STORE
+public extension AccountAccess {
+    func purchaseIdentity() async throws -> UUID {
+        struct Identity: Decodable { let appAccountToken: UUID }
+        return try JSONDecoder().decode(Identity.self, from: await post("apple-account")).appAccountToken
+    }
+
+    func verifyPurchase(_ transaction: UInt64) async throws -> AccountPlan {
+        try JSONDecoder().decode(AccountPlan.self, from: await post("apple-purchase", ["transaction": String(transaction)]))
+    }
+}
+#endif

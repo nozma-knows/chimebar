@@ -77,6 +77,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private var pairingWindow: PairingWindow?
     private var accountWindow: AccountWindow?
     let softwareUpdates = SoftwareUpdates()
+    #if APP_STORE
+    let storePurchases = StorePurchases()
+    #endif
     private var preferences: PreferencesWindow?
     private var account: Pairing?
     @Published var plan: AccountPlan?
@@ -344,8 +347,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 else if args.contains("--welcome") || FirstRun.shouldShow(in: .standard, paired: sync != nil) {
                     showWelcome()
                 }
-                watcher = SessionWatcher { [weak self] sources in self?.activityChanged(sources) }
+                connectWatcher()
+                #if !APP_STORE
                 activityChanged([.t3])
+                #endif
             }
             refresh(force: true)
         }
@@ -401,7 +406,42 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @objc private func didWake() { refresh(force: true) }
     @objc private func reposition() { layout() }
 
+    private func connectWatcher() {
+        watcher = SessionWatcher { [weak self] sources in self?.activityChanged(sources) }
+    }
+
+    #if APP_STORE
+    func chooseSource(_ source: Source, remove: Bool = false) {
+        if remove {
+            StoreSources.forget(source)
+        } else {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = false
+            panel.showsHiddenFiles = true
+            panel.prompt = "Allow Access"
+            let path = "~/" + StoreSources.folder(source)
+            panel.message = "Choose " + path + " to read " + source.rawValue + " activity. Press ⇧⌘G to enter this path."
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            do { try StoreSources.authorize(url, for: source) }
+            catch {
+                let alert = NSAlert()
+                alert.messageText = "Choose " + path
+                alert.informativeText = "Chimebar only accepts the specific session folder."
+                alert.runModal()
+                return
+            }
+        }
+        connectWatcher()
+        refresh(force: true)
+    }
+    #endif
+
     private func activityChanged(_ sources: Set<Source>) {
+        #if APP_STORE
+        refresh(force: false, sources: sources)
+        #else
         Task {
             var changed = sources
             if sources.contains(.t3) {
@@ -416,6 +456,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             }
             if !changed.isEmpty { refresh(force: false, sources: changed) }
         }
+        #endif
     }
 
     func refresh(force: Bool, sources: Set<Source> = Set(Source.allCases)) {
@@ -508,6 +549,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         connections.load(credentials.preferenceScope)
         publishActivity()
         link.start()
+        #if APP_STORE
+        storePurchases.start(self)
+        #endif
         if signedIn { checkDevices() }
     }
 
@@ -525,6 +569,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
         connections.load()
         account = nil
+        #if APP_STORE
+        storePurchases.start(self)
+        #endif
     }
 
     private func applyPlan(_ next: AccountPlan) {
@@ -534,6 +581,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         displayActivity()
     }
 
+    #if !APP_STORE
     func billing(_ action: BillingAction) {
         guard let access = collectorAccess, !billingBusy else { return }
         billingBusy = true
@@ -558,6 +606,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    #endif
     func checkDevices() {
         guard let access = account?.accountAccess else { return }
         deviceCheck?.cancel()
@@ -1567,7 +1616,18 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             print("T3 running timers: \(timed.count)/\(runningT3.count)")
             print("Dashboard \(dashboardSize), pill \(panel.frame.size), active=\(NSApp.isActive) visible=\(panel.isVisible)")
             for (source, reason) in snapshot.issues { print("\(source.rawValue): \(reason)") }
+            #if APP_STORE
+            // A clean sandbox should show the exact folder it needs for every ungranted source.
+            let connected = demo || [Source.t3, .codex, .claude].allSatisfy { source in
+                if StoreSources.directory(source) == nil {
+                    return snapshot.issues[source] == "Choose ~/" + StoreSources.folder(source) &&
+                        !snapshot.rows.contains { $0.source == source && $0.deviceID == nil }
+                }
+                return snapshot.issues[source] == nil
+            }
+            #else
             let connected = snapshot.issues[.t3] == nil
+            #endif
             if panel.isVisible {
                 setHoverState(true)
                 try? await Task.sleep(for: .milliseconds(380))

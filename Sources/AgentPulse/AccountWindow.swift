@@ -166,6 +166,25 @@ final class AccountWindow: NSObject, NSWindowDelegate, ASWebAuthenticationPresen
         }
     }
 
+    func deleteAccount() {
+        guard !busy, let access = credentials?.accountAccess else { return }
+        busy = true
+        error = nil
+        refresh?.cancel()
+        job = Task {
+            defer { busy = false }
+            do {
+                try await access.deleteAccount()
+                try PairingFile.remove()
+                credentials = nil
+                onSwitch?(nil)
+                dismiss()
+            } catch {
+                self.error = "Couldn’t confirm account deletion. Check your connection and try again."
+            }
+        }
+    }
+
     private var afterDismissal: (() -> Void)?
     func dismiss(then action: (() -> Void)? = nil) {
         afterDismissal = action
@@ -195,6 +214,7 @@ private struct AccountView: View {
     @ObservedObject var model: AccountWindow
     @State private var selected: AccountDevice?
     @State private var signOut = false
+    @State private var deleting = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -242,6 +262,12 @@ private struct AccountView: View {
         }
         .buttonStyle(PulseAction())
         .multilineTextAlignment(.center).padding(22).frame(width: 428).fixedSize()
+        .alert("Permanently delete your Chimebar account?", isPresented: $deleting) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete Account", role: .destructive) { model.deleteAccount() }
+        } message: {
+            Text("This removes your login and all paired devices. Your local agent conversations stay on each machine. Apple subscriptions must be canceled separately in App Store subscriptions. This can’t be undone.")
+        }
         .alert("Sign out of Chimebar on this Mac?", isPresented: $signOut) {
             Button("Cancel", role: .cancel) {}
             Button("Sign Out", role: .destructive) { model.perform(nil) }
@@ -313,6 +339,13 @@ private struct AccountView: View {
                     }
                 }
             }.frame(height: min(300, CGFloat(max(model.devices.count, 1)) * 64))
+            HStack {
+                Button("Delete Account…", role: .destructive) { deleting = true }
+                    .buttonStyle(.link).foregroundStyle(.red).font(.callout)
+                Spacer()
+                Link("Apple Subscriptions", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
+                    .font(.callout)
+            }
             HStack {
                 Button("Sign Out…") { signOut = true }
                 Spacer()

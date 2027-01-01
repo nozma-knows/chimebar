@@ -22,6 +22,26 @@ This produces a locally signed universal app. Quit any existing copy before repl
 3. Click the menu bar logo to see the dashboard. Right-click for settings. Use **Display** to stack groups such as machine, project and status. The checkmark counts completed sessions over the last 15 minutes.
 4. Click a session to return to it. Support varies by provider. A remote link still requires access to the original workspace.
 
+## Mac App Store edition
+
+The sandboxed edition uses a separate app identity, settings and login. It never launches a command-line agent. Choose each provider’s folder in Settings and grant read-only access. Use Shift–Command–G in the picker for a hidden folder.
+
+| Source | Folder | What Chimebar reads |
+| --- | --- | --- |
+| T3 Code | `~/.t3/userdata` | Local project, thread and run state |
+| Codex | `~/.codex` | Turn metadata |
+| Claude Code | `~/.claude/sessions` | Session registrations with an explicit status |
+
+Disconnect a source to forget the grant. Run one edition at a time to avoid duplicate notifications. Terminal actions are copy-only, the VM installer is omitted and updates come through Apple. The Store edition uses StoreKit for subscriptions. Both editions can monitor local sessions without signing in.
+
+```sh
+./scripts/build-store.sh --local
+dist/store-local/Chimebar.app/Contents/MacOS/Chimebar --demo --smoke-test
+dist/store-local/Chimebar.app/Contents/MacOS/Chimebar --smoke-test
+```
+
+A local signature can test the sandbox and UI. Store distribution requires a matching provisioning profile, application and installer certificates. The packaging script does not upload anything.
+
 ## Dashboard and alerts
 
 The mark in the menu bar, pill and dashboard follows the combined activity on all connected machines. The waveform moves continuously while any session is running. Input requests and failures show a bell. If another session is running, the bell turns into a moving waveform that stays amber on the dashboard and pill until the request or failure clears. When only recent results remain, a successful completion shows a checkmark. Otherwise the mark returns to three chimes. Animation pauses when displays sleep or Reduce Motion is enabled. The menu bar stays monochrome.

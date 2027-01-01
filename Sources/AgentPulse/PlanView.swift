@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import PulseCore
 
+#if !APP_STORE
 enum ProInterval: CaseIterable {
     case annual, monthly
 
@@ -14,6 +15,7 @@ enum ProInterval: CaseIterable {
     var disclosure: String { self == .annual ? "$39.99 USD billed yearly" : "$4.99 USD billed monthly" }
 }
 
+#endif
 struct ProHeader: View {
     var status: String? = nil
     var attention = false
@@ -49,6 +51,7 @@ struct ProHeader: View {
     }
 }
 
+#if !APP_STORE
 private struct OfferButtonStyle: ButtonStyle {
     let primary: Bool
     @Environment(\.colorScheme) private var scheme
@@ -242,3 +245,5 @@ struct PlanView: View {
         }
     }
 }
+
+#endif

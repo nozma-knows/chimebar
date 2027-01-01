@@ -36,6 +36,9 @@ struct Database {
 enum Local {
     static let home = FileManager.default.homeDirectoryForCurrentUser
     static func command(_ url: URL, _ arguments: [String]) throws -> Data {
+        #if APP_STORE
+        throw ReadError.unavailable
+        #else
         let process = Process(), pipe = Pipe()
         process.executableURL = url
         process.currentDirectoryURL = home
@@ -58,5 +61,6 @@ enum Local {
         process.waitUntilExit()
         guard process.terminationStatus == 0 else { throw ReadError.unavailable }
         return data
+        #endif
     }
 }

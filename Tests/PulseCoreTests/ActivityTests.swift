@@ -4,6 +4,20 @@ import SQLite3
 
 final class ActivityTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
+    func testStoreAccessIsSpecificToTheChosenSource() {
+        let home = URL(fileURLWithPath: "/Users/example")
+        for source in Source.allCases {
+            let dir = home.appendingPathComponent(StoreSources.folder(source))
+            XCTAssertTrue(StoreSources.accepts(dir, for: source))
+            XCTAssertFalse(StoreSources.accepts(home, for: source))
+            XCTAssertFalse(StoreSources.accepts(dir.appendingPathComponent(".."), for: source))
+            XCTAssertFalse(StoreSources.accepts(dir.appendingPathComponent("history"), for: source))
+            for other in Source.allCases where other != source {
+                XCTAssertFalse(StoreSources.accepts(dir, for: other))
+            }
+        }
+    }
+
     func row(_ phase: Phase, source: Source = .t3, key: String = "session",
              age: TimeInterval = 0, run: String = "r") -> Session {
         Session(source, key, run: run, project: "Example", name: "Test",
@@ -270,6 +284,11 @@ extension ActivityTests {
         await fulfillment(of: [ready], timeout: 1.5)
         print("T3 WAL commit to snapshot", start.duration(to: .now))
         XCTAssertEqual(snapshot.rows.map(\.name), ["New task"])
+        let file = dir.appendingPathComponent("statev2.sqlite")
+        let sandbox = try T3Index.read(file).storeSessions(file: file, environment: nil, now: now)
+        XCTAssertEqual(Set(sandbox.map(\.name)), Set(["New task", "Pending", "Old"]))
+        XCTAssertEqual(sandbox.first { $0.name == "Pending" }?.phase, .input)
+        XCTAssertEqual(sandbox.first { $0.name == "New task" }?.phase, .working)
         let unchanged = await detector.changes(now: now)
         XCTAssertNil(unchanged)
         let batch = snapshot.rows

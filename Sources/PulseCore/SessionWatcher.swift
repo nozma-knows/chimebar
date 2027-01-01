@@ -5,7 +5,7 @@ import Darwin
 /// write-ahead log or a provider replaces a file. No transcript or -shm watches.
 @MainActor
 public final class SessionWatcher {
-    private let claudeSessions: URL
+    private let claudeSessions: URL?
     private let paths: [String: Source]
     private var watches: [String: DispatchSourceFileSystemObject] = [:]
     private var pending: Set<Source> = []
@@ -16,14 +16,22 @@ public final class SessionWatcher {
     public init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                 changed: @escaping (Set<Source>) -> Void) {
         self.changed = changed
+        #if APP_STORE
+        claudeSessions = StoreSources.directory(.claude)
+        #else
         claudeSessions = home.appendingPathComponent(".claude/sessions")
+        #endif
         var paths: [String: Source] = [:]
         for (folder, source, names) in [
             (".t3/userdata", Source.t3, ["statev2.sqlite"]),
             (".codex", .codex, ["state_5.sqlite", "thread_history_1.sqlite"]),
             (".claude/sessions", .claude, [])
         ] {
+            #if APP_STORE
+            guard let dir = StoreSources.directory(source) else { continue }
+            #else
             let dir = home.appendingPathComponent(folder)
+            #endif
             paths[dir.path] = source
             for name in names {
                 for suffix in ["", "-wal"] { paths[dir.appendingPathComponent(name + suffix).path] = source }
@@ -37,9 +45,11 @@ public final class SessionWatcher {
     public func reconnect() {
         var targets = paths
         // An idle Claude process can start work without creating a new PID file.
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: claudeSessions.path)) ?? []
-        for name in files.filter({ $0.hasSuffix(".json") }).prefix(64) {
-            targets[claudeSessions.appendingPathComponent(name).path] = .claude
+        if let claudeSessions {
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: claudeSessions.path)) ?? []
+            for name in files.filter({ $0.hasSuffix(".json") }).prefix(64) {
+                targets[claudeSessions.appendingPathComponent(name).path] = .claude
+            }
         }
         for (path, source) in targets where watches[path] == nil {
             let fd = open(path, O_EVTONLY | O_CLOEXEC)

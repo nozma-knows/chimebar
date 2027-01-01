@@ -112,15 +112,19 @@ struct SourceHealth {
     var message: String {
         if loading { return "Checking local activity…" }
         if let issue {
+            #if APP_STORE
+            return issue
+            #else
             switch source {
             case .t3: return issue + ". Open T3 Code on this Mac and check again."
             case .claude: return "Open Claude Code in Terminal and start a task."
             case .codex: return "Open Codex and start a task on this Mac."
             }
+            #endif
         }
         switch source {
         case .t3: return projects == 1 ? "Watching 1 local project" : "Watching \(projects) local projects"
-        case .claude: return "Reading sessions from the Claude Code CLI"
+        case .claude: return "Watching Claude Code sessions"
         case .codex: return "Reading local turn metadata"
         }
     }
@@ -154,7 +158,9 @@ struct PreferencesView: View {
         }
         .toggleStyle(.switch)
         .tint(Color.pulseAccent)
+        #if !APP_STORE
         .sheet(isPresented: $showCollector) { CollectorSetup(controller: controller, model: CollectorSetupModel()) }
+        #endif
     }
 
     private var setupStatus: SetupStatus {
@@ -321,12 +327,19 @@ struct PreferencesView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 4)
+                        #if APP_STORE
+                        let authorized = StoreSources.directory(source) != nil
+                        Button(authorized ? "Disconnect" : "Choose Folder…") {
+                            controller.chooseSource(source, remove: authorized)
+                        }.buttonStyle(PulseAction(primary: !authorized))
+                        #else
                         HStack(spacing: 6) {
                             Circle().fill(health.loading ? Color.secondary : health.issue == nil ? Color.pulseAccent : .orange)
                                 .frame(width: 7, height: 7)
                             Text(health.label).font(.system(size: 11, weight: .medium))
                         }.fixedSize().padding(.horizontal, 8).padding(.vertical, 4)
                             .background(.primary.opacity(0.05), in: Capsule())
+                        #endif
                     }.frame(minHeight: 47)
                 }
             }
@@ -525,17 +538,19 @@ struct PreferencesView: View {
             }
             Text(controller.signedIn
                  ? "To add a Mac, sign in there with the same account and approve it here."
-                 : "Cloud sync is optional. Sign in on both Macs, then compare the codes and approve the new Mac here. You can add Linux over SSH after sign-in.")
+                 : "Cloud sync is optional. Sign in on both Macs, then compare the codes and approve the new Mac here. You can pair a Linux collector after sign-in.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             if controller.plan?.syncPaused == true {
                 Button("View Chimebar Pro…") { navigation.select(.settings(.plan)) }
                     .buttonStyle(PulseAction(primary: true))
             }
+            #if !APP_STORE
             if controller.signedIn {
                 Divider()
                 machineRow("Linux workspace", detail: "Monitor a VM over SSH.",
                            button: "Add or Manage VM…") { showCollector = true }
             }
+            #endif
             if controller.syncSummary == nil {
                 Divider()
                 Button("Pair with a file…") { controller.pair() }.buttonStyle(.plain).foregroundStyle(Color.pulseAccent).clickable()

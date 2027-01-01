@@ -111,6 +111,30 @@ public actor Monitor {
         let now = Date()
         let selected = rows.isEmpty || force ? Set(Source.allCases) : sources
         for source in selected { issues[source] = nil }
+        #if APP_STORE
+        for source in selected {
+            rows[source] = []
+            if source == .t3 { nativeIDs = []; projects = 0 }
+            guard let dir = StoreSources.directory(source) else {
+                issues[source] = "Choose ~/" + StoreSources.folder(source)
+                continue
+            }
+            do {
+                switch source {
+                case .t3:
+                    let file = dir.appendingPathComponent("statev2.sqlite")
+                    let index = try T3Index.read(file)
+                    let environment = try? String(contentsOf: dir.appendingPathComponent("environment-id"), encoding: .utf8)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    projects = index.projects.count
+                    nativeIDs = index.nativeIDs
+                    rows[source] = try index.storeSessions(file: file, environment: environment, now: now)
+                case .codex: rows[source] = try CodexReader.rows(dir: dir, now: now)
+                case .claude: rows[source] = try claude.registeredSessions(in: dir, now: now)
+                }
+            } catch { issues[source] = "Session metadata unavailable" }
+        }
+        #else
         if selected.contains(.t3) {
             projects = 0
             nativeIDs = []
@@ -124,6 +148,7 @@ public actor Monitor {
             do { rows[.codex] = try CodexReader.rows(dir: Local.home.appendingPathComponent(".codex"), now: now) }
             catch { rows[.codex] = []; issues[.codex] = "Turn metadata unavailable" }
         }
+        #endif
         var result = activity.merge(rows.values.flatMap { $0 }, nativeIDs: nativeIDs, issues: issues, now: now)
         result.0.projects = projects
         return result

@@ -1,3 +1,4 @@
+#if !APP_STORE
 import Foundation
 import CryptoKit
 import PulseCore
@@ -191,3 +192,5 @@ final class CollectorSSH {
         try? input.fileHandleForWriting.close()
     }
 }
+
+#endif
