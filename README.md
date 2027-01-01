@@ -32,6 +32,8 @@ Click the dashboard gear to open **Settings → Notifications**. Both alerts sta
 
 Press the play button to hear a sound locally, even when the alert is off. **Choose Audio File…** accepts a mono or stereo WAV or AIFF shorter than 30 seconds. Chimebar saves a PCM copy in this Mac’s `~/Library/Sounds` until you change the tone. The original stays untouched. Sound choices and files stay on this Mac.
 
+Click an input, failure or completion notification to open its thread, just like clicking the session in the dashboard. Sessions without a direct link open their connection options. Chimebar keeps up to 128 one-way thread fingerprints locally for up to 24 hours so a click can find the same session after a restart. The session still needs to be available. Test notifications open notification settings.
+
 **Private** hides session, machine and project names. **Detailed** includes them. Selecting the style changes the example and future completion banners. The first time you enable an alert, choose **Allow** in the macOS prompt. If notifications are blocked, enabling an alert opens Chimebar’s system settings. You can also click **Open Settings**. Turn on **Allow Notifications** under **Notifications → Chimebar** and return to the app. Your selections are saved. Use **Send test** to check delivery with the selected sound for each enabled alert. Chimebar copies each built-in chime to `~/Library/Sounds` on first use so macOS can play it. If alerts stay silent, check sounds and Focus. To hear only requests and failures, leave completion banners off or disable their sound. Click **Dashboard** in the sidebar to return.
 
 ## What's included

@@ -46,7 +46,7 @@ struct SavedConnections: Codable {
     }
     var unreviewed: [UUID] { orderedHosts.filter { !saved.reviewed($0) } }
     var preferredHost: UUID? { unreviewed.first ?? orderedHosts.first }
-    private var scope = "local"
+    private(set) var scope = "local"
     var paired: Bool { scope != "local" }
     var onChange: (() -> Void)?
 

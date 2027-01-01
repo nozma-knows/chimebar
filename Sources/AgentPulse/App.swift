@@ -224,6 +224,11 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
 
     // UNUserNotificationCenter.current() requires an installed app bundle, even for reads.
     private var notificationCenter: UNUserNotificationCenter?
+    lazy var notificationTargets = NotificationTargets()
+    private var pendingNotification: String?
+    private var notificationOpen: Task<Void, Never>?
+    private var reopenTask: Task<Void, Never>?
+    private var lastNotificationClick: ContinuousClock.Instant?
 
     private func readAccess() async -> NotificationAccess {
         guard let notificationCenter else { return .unavailable }
@@ -247,6 +252,13 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var pillOffset = CGSize.zero
     private var savesSettings: Bool { !demo && !smoke }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if savesSettings, Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil {
+            notificationCenter = .current()
+            notificationCenter?.delegate = self
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         if savesSettings && Distribution.runningFromImage() {
             Distribution.showInstallInstructions()
@@ -268,10 +280,6 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 return
             }
             softwareUpdates.start()
-            if Bundle.main.bundleURL.pathExtension == "app" {
-                notificationCenter = .current()
-                notificationCenter?.delegate = self
-            }
         }
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = status.button {
@@ -344,10 +352,18 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if let preferences { preferences.show(preferences.page) }
-        else if let accountWindow { accountWindow.show() }
-        else if let pairingWindow { pairingWindow.show() }
-        else { openPinned() }
+        // AppKit can also deliver a reopen on either side of a notification click.
+        // Give the notification delegate priority over the generic dashboard.
+        if let lastNotificationClick, lastNotificationClick.duration(to: .now) < .seconds(1) { return false }
+        reopenTask?.cancel()
+        reopenTask = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, notificationOpen == nil else { return }
+            if let preferences { preferences.show(preferences.page) }
+            else if let accountWindow { accountWindow.show() }
+            else if let pairingWindow { pairingWindow.show() }
+            else { openPinned() }
+        }
         return false
     }
 
@@ -427,7 +443,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             loading = false
             updating = false
             if full || local.rows != previous.rows || local.issues != previous.issues ||
-                local.projects != previous.projects || !changes.isEmpty {
+                local.projects != previous.projects || !changes.isEmpty || pendingNotification != nil {
                 publishActivity()
                 displayActivity(changes: changes)
             }
@@ -463,16 +479,18 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             for event in changes {
                 guard let row = snapshot.rows.first(where: { $0.id == event.id && $0.phase == event.phase }) else { continue }
                 if row.phase == .completed {
-                    if let item = next.record(row, now: now), let request = bannerMode.request(for: item, tone: completionTone),
-                       let notificationCenter {
-                        notificationCenter.add(request) { _ in }
+                    if let item = next.record(row, now: now) {
+                        deliver(bannerMode.request(for: item, tone: completionTone), for: row)
                     }
-                } else if alerts { notify(row.source, row.phase) }
+                } else if alerts {
+                    deliver(NotificationTargets.attention(for: row, tone: attentionTone), for: row)
+                }
             }
             replaceCompletions(next)
         }
         updateStatus()
         layout()
+        if let pendingNotification { visitNotification(pendingNotification) }
     }
 
     private func beginSync(_ credentials: Pairing) {
@@ -890,7 +908,8 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         guard completions != next else { return }
         let dropped = Set(completions.items.map(\.id)).subtracting(next.items.map(\.id))
         completions = next
-        if !dropped.isEmpty {
+        if !dropped.isEmpty, notificationCenter != nil {
+            notificationTargets.remove(dropped)
             notificationCenter?.removeDeliveredNotifications(withIdentifiers: Array(dropped))
         }
     }
@@ -904,11 +923,6 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func openCompletion(_ id: String) {
-        if id.hasPrefix("attention.") {
-            if let preferences { preferences.window.makeKeyAndOrderFront(nil) }
-            else { openPinned() }
-            return
-        }
         guard let item = completions.items.first(where: { $0.id == id }),
               Date().timeIntervalSince(item.session.updated) <= Activity.recent else {
             openPinned()
@@ -922,6 +936,8 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             dismissCompletion(item.id)
         }
     }
+
+    var openThreadURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
 
     func visit(_ row: Session, browser: Bool = false) {
         guard !demo else { return }
@@ -938,7 +954,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 }
             }
         } else if let url = (browser || next == .browser) ? row.webLink : row.link {
-            if NSWorkspace.shared.open(url) {
+            if openThreadURL(url) {
                 markOpened(row)
                 closePanel()
             } else if let web = row.webLink {
@@ -1282,15 +1298,66 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    private func notify(_ source: Source, _ phase: Phase) {
-        guard let notificationCenter else { return }
-        let content = UNMutableNotificationContent()
-        content.title = source.rawValue
-        content.body = phase == .input ? "An agent needs your input." :
-            "An agent run failed."
-        content.sound = attentionTone.sound
-        notificationCenter.add(UNNotificationRequest(
-            identifier: "attention." + UUID().uuidString, content: content, trigger: nil)) { _ in }
+    private func deliver(_ request: UNNotificationRequest?, for row: Session) {
+        guard let notificationCenter, let request else { return }
+        notificationTargets.register(request, for: row, scope: connections.scope)
+        let token = request.identifier
+        notificationCenter.add(request) { [weak self] error in
+            if error != nil {
+                Task { @MainActor in self?.notificationTargets.remove([token]) }
+            }
+        }
+    }
+
+    func openNotification(_ token: String) {
+        lastNotificationClick = .now
+        reopenTask?.cancel()
+        notificationOpen?.cancel()
+        notificationOpen = nil
+        pendingNotification = nil
+        if token == "chimebar.test" { presentPreferences(.settings(.alerts)); return }
+        // Handle existing in-memory completion shortcuts as well as system banners.
+        if let item = completions.items.first(where: { $0.id == token }) {
+            visit(item.session)
+            return
+        }
+        guard notificationTargets.contains(token) else { unavailableNotification(); return }
+        if visitNotification(token) { return }
+        // macOS can relaunch us from Notification Center before the first
+        // local scan or peer snapshot. Wait for that exact thread to arrive.
+        pendingNotification = token
+        if !updating { refresh(force: false) }
+        notificationOpen = Task {
+            try? await Task.sleep(for: .seconds(12))
+            guard !Task.isCancelled, pendingNotification == token else { return }
+            pendingNotification = nil
+            notificationOpen = nil
+            unavailableNotification()
+        }
+    }
+
+    @discardableResult
+    private func visitNotification(_ token: String) -> Bool {
+        guard let row = notificationTargets.resolve(token, rows: snapshot.rows, scope: connections.scope) else {
+            return false
+        }
+        // The early T3 snapshot can precede its validated thread link.
+        if row.source == .t3 && row.link == nil && updating { return false }
+        pendingNotification = nil
+        notificationOpen?.cancel()
+        notificationOpen = nil
+        notificationTargets.remove([token])
+        visit(row)
+        return true
+    }
+
+    private func unavailableNotification() {
+        let alert = NSAlert()
+        alert.messageText = "This thread is no longer available"
+        alert.informativeText = "The alert may have expired or the machine running the session may be offline."
+        alert.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     private func cursorTargets(in view: NSView) -> [HandRegion] {

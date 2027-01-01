@@ -1,6 +1,7 @@
+import AppKit
 import AVFoundation
 import XCTest
-import PulseCore
+@testable import PulseCore
 @testable import AgentPulse
 
 final class CompletionBannerTests: XCTestCase {
@@ -149,5 +150,85 @@ final class CompletionBannerTests: XCTestCase {
         XCTAssertEqual(details.content.subtitle, row.name)
         XCTAssertEqual(details.content.body, "Private project · This Mac")
         XCTAssertTrue(details.content.userInfo.isEmpty)
+    }
+}
+
+extension CompletionBannerTests {
+    @MainActor
+    func testClicksOpenTheMatchingThreadAfterRestartWithoutOpeningDashboard() throws {
+        _ = NSApplication.shared
+        let suite = "test.alerts." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let remote = UUID()
+        let group = "pairing-fixture"
+        let now = Date()
+        var targets = NotificationTargets(defaults: prefs)
+        var tokens: [String] = []
+        var rows: [Session] = []
+        var completions = Completions()
+        for phase in [Phase.input, .failed, .completed] {
+            var row = Session(.t3, "private-\(phase.rawValue.replacingOccurrences(of: " ", with: ""))",
+                              project: "Private project", name: "Same title", phase: phase,
+                              updated: now, t3Environment: UUID().uuidString)
+            if phase != .failed { row.deviceID = remote }
+            let request = try XCTUnwrap(phase == .completed
+                ? CompletionBanners.discreet.request(for: XCTUnwrap(completions.record(row, now: now)))
+                : NotificationTargets.attention(for: row, tone: .silent))
+            XCTAssertTrue(request.content.userInfo.isEmpty)
+            XCTAssertFalse(request.content.body.contains(row.name))
+            XCTAssertFalse(request.identifier.contains(row.key))
+            targets.register(request, for: row, scope: group)
+            tokens.append(request.identifier)
+            rows.append(row)
+        }
+        XCTAssertEqual(Set(tokens).count, 3)
+        let controller = Controller()
+        controller.notificationTargets = NotificationTargets(defaults: prefs)
+        controller.connections.load(group)
+        var opened = [URL]()
+        controller.openThreadURL = { opened.append($0); return true }
+        var duplicate = rows[0]
+        duplicate.deviceID = nil
+        var other = rows[0]
+        other.deviceID = UUID()
+        rows[0].phase = .working
+        controller.snapshot.rows = [duplicate, other] + rows.reversed()
+        for index in [2, 0, 1] {
+            controller.openNotification(tokens[index])
+            XCTAssertEqual(opened.last, controller.action(for: rows[index]) == .browser
+                           ? rows[index].webLink : rows[index].link)
+            XCTAssertFalse(controller.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false))
+            XCTAssertFalse(controller.expanded)
+            XCTAssertFalse(controller.pinned)
+        }
+        XCTAssertEqual(opened.count, 3)
+        XCTAssertFalse(NotificationTargets(defaults: prefs).contains(tokens[0]))
+    }
+
+    func testNotificationCannotCrossMachinesAccountsOrSources() throws {
+        let suite = "test.alerts." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let now = Date()
+        var row = Session(.codex, UUID().uuidString, project: "Secret", name: "Secret", phase: .input, updated: now)
+        let local = row
+        row.deviceID = UUID()
+        let request = try XCTUnwrap(NotificationTargets.attention(for: row, tone: .silent))
+        let token = request.identifier
+        var targets = NotificationTargets(defaults: prefs)
+        targets.register(request, for: row, scope: "one", now: now)
+        var other = Session(.claude, row.key, project: row.project, name: row.name, phase: .input, updated: now)
+        other.deviceID = row.deviceID
+        XCTAssertNil(targets.resolve(token, rows: [local, other], scope: "one"))
+        XCTAssertNil(targets.resolve(token, rows: [row], scope: "two"))
+        XCTAssertNil(targets.resolve(token, rows: [row], scope: "one", now: now + 86400))
+        XCTAssertNil(targets.resolve("attention.invalid", rows: [row], scope: "one"))
+        let match = try XCTUnwrap(targets.resolve(token, rows: [local, other, row], scope: "one"))
+        XCTAssertEqual(SavedConnections().action(for: match, codexInstalled: true), .configureSSH)
+        let data = try XCTUnwrap(prefs.data(forKey: "notificationTargets.v1"))
+        for value in [row.name, row.key, try XCTUnwrap(row.deviceID?.uuidString)] {
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains(value))
+        }
     }
 }

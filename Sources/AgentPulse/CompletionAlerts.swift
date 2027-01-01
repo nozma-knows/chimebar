@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import PulseCore
 import UserNotifications
 
@@ -90,6 +91,71 @@ enum CompletionBanners: Int {
     }
 }
 
+/// A notification carries only a random token. Persist a short-lived digest
+/// so a cold launch can match the same device and thread against trusted rows.
+/// No titles, raw session identifiers, links or commands go into this index.
+struct NotificationTargets {
+    private struct Entry: Codable {
+        let token: String
+        let fingerprint: Data
+        let created: Date
+    }
+
+    private let defaults: UserDefaults
+    private let key = "notificationTargets.v1"
+    private var entries: [Entry]
+    private static let lifetime: TimeInterval = 24 * 60 * 60
+
+    init(defaults: UserDefaults = .standard, now: Date = Date()) {
+        self.defaults = defaults
+        let saved = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
+        entries = saved.filter { now.timeIntervalSince($0.created) < Self.lifetime }
+        if saved.count != entries.count { save() }
+    }
+
+    private func save() {
+        defaults.set(try? JSONEncoder().encode(entries), forKey: key)
+    }
+
+    private func fingerprint(_ row: Session, token: String, scope: String) -> Data {
+        let group = row.deviceID == nil ? "local" : scope
+        return Data(SHA256.hash(data: Data((token + "|" + group + "|" + row.id).utf8)))
+    }
+
+    mutating func register(_ request: UNNotificationRequest, for row: Session, scope: String, now: Date = Date()) {
+        let token = request.identifier
+        entries.removeAll { $0.token == token || now.timeIntervalSince($0.created) >= Self.lifetime }
+        entries.append(Entry(token: token, fingerprint: fingerprint(row, token: token, scope: scope), created: now))
+        entries = Array(entries.suffix(128))
+        save()
+    }
+
+    func contains(_ token: String, now: Date = Date()) -> Bool {
+        entries.contains { $0.token == token && now.timeIntervalSince($0.created) < Self.lifetime }
+    }
+
+    func resolve(_ token: String, rows: [Session], scope: String, now: Date = Date()) -> Session? {
+        guard let entry = entries.first(where: { $0.token == token }),
+              now.timeIntervalSince(entry.created) < Self.lifetime else { return nil }
+        return rows.first { fingerprint($0, token: token, scope: scope) == entry.fingerprint }
+    }
+
+    mutating func remove(_ tokens: Set<String>) {
+        let count = entries.count
+        entries.removeAll { tokens.contains($0.token) }
+        if entries.count != count { save() }
+    }
+
+    static func attention(for row: Session, tone: AlertTone) -> UNNotificationRequest? {
+        guard row.phase == .input || row.phase == .failed else { return nil }
+        let content = UNMutableNotificationContent()
+        content.title = row.source.rawValue
+        content.body = row.phase == .input ? "An agent needs your input." : "An agent run failed."
+        content.sound = tone.sound
+        return UNNotificationRequest(identifier: "attention." + UUID().uuidString, content: content, trigger: nil)
+    }
+}
+
 extension Controller: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         willPresent notification: UNNotification, withCompletionHandler completion: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -98,10 +164,14 @@ extension Controller: UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse, withCompletionHandler completion: @escaping () -> Void) {
-        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
-            let id = response.notification.request.identifier
-            Task { @MainActor [weak self] in self?.openCompletion(id) }
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else {
+            completion()
+            return
         }
-        completion()
+        let id = response.notification.request.identifier
+        Task { @MainActor [weak self] in
+            completion()
+            self?.openNotification(id)
+        }
     }
 }
