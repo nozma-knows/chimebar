@@ -161,3 +161,24 @@ public struct Activity {
         return lhs.updated == rhs.updated ? lhs.id < rhs.id : lhs.updated > rhs.updated
     }
 }
+
+extension Snapshot {
+    /// Only supplement the local snapshot. A newer or already confirmed row wins.
+    public mutating func includeStarts(_ starts: [Session]) {
+        guard !starts.isEmpty else { return }
+        let environments = Set(rows.filter { $0.deviceID == nil }.compactMap { $0.route?.environment })
+        for row in starts where row.source == .t3 && row.phase == .working {
+            let old = rows.first { $0.id == row.id }
+            if let old {
+                if old.run == row.run {
+                    guard old.phase == .queued else { continue }
+                } else if old.updated >= row.updated { continue }
+            }
+            let environment = old?.route?.environment ?? (environments.count == 1 ? environments.first : nil)
+            rows.removeAll { $0.id == row.id }
+            rows.append(Session(.t3, row.key, run: row.run, project: row.project, name: row.name,
+                                phase: row.phase, started: row.started, updated: row.updated, t3Environment: environment))
+        }
+        rows.sort(by: Activity.ordered)
+    }
+}

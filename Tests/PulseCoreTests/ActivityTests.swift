@@ -214,3 +214,91 @@ final class ActivityTests: XCTestCase {
         XCTAssertTrue(try CodexReader.rows(dir: dir, now: now+22000).isEmpty)
     }
 }
+
+extension ActivityTests {
+    @MainActor
+    func testNewT3RunFromFileEventBeforeCLIVerification() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dir = home.appendingPathComponent(".t3/userdata")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try Data("{\"pid\":\(getpid())}".utf8).write(to: dir.appendingPathComponent("server-runtime.json"))
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("statev2.sqlite").path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        func execute(_ sql: String) {
+            XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        }
+        execute("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE projection_projects(project_id,title,deleted_at,archived_at);
+            INSERT INTO projection_projects VALUES ('p','Playground',NULL,NULL);
+            CREATE TABLE orchestration_v2_projection_threads(project_id,thread_id,deleted_at,archived_at,title,payload_json);
+            CREATE TABLE orchestration_v2_projection_runtime_requests(thread_id,status);
+            CREATE TABLE orchestration_v2_projection_provider_threads(payload_json);
+            CREATE TABLE orchestration_v2_projection_runs(thread_id,run_id,ordinal,status,payload_json,completed_at);
+            """)
+        let detector = T3Starts(home: home)
+        _ = await detector.changes(now: now)
+        let ready = expectation(description: "Metadata write wakes dashboard")
+        var snapshot = Snapshot()
+        let watcher = SessionWatcher(home: home) { sources in
+            XCTAssertEqual(sources, [.t3])
+            Task { @MainActor in
+                if let batch = await detector.changes(now: self.now), !batch.isEmpty {
+                    snapshot.includeStarts(batch)
+                    ready.fulfill()
+                }
+            }
+        }
+        defer { withExtendedLifetime(watcher) {} }
+        let start = ContinuousClock.now
+        execute("""
+            BEGIN;
+            INSERT INTO orchestration_v2_projection_threads VALUES
+              ('p','main',NULL,NULL,'New task','{"lineage":{}}'),
+              ('p','child',NULL,NULL,'Child','{"lineage":{"relationshipToParent":"subagent"}}'),
+              ('p','approval',NULL,NULL,'Pending','{"lineage":{}}'),
+              ('p','old',NULL,NULL,'Old','{"lineage":{}}');
+            INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('approval','pending');
+            INSERT INTO orchestration_v2_projection_runs
+              SELECT thread_id,'run',1,'running',json_object('startedAt',
+                CASE WHEN thread_id='old' THEN '\((now-60).ISO8601Format())' ELSE '\(now.ISO8601Format())' END),NULL
+              FROM orchestration_v2_projection_threads;
+            COMMIT;
+            """)
+        await fulfillment(of: [ready], timeout: 1.5)
+        print("T3 WAL commit to snapshot", start.duration(to: .now))
+        XCTAssertEqual(snapshot.rows.map(\.name), ["New task"])
+        let unchanged = await detector.changes(now: now)
+        XCTAssertNil(unchanged)
+        let batch = snapshot.rows
+        snapshot.includeStarts(batch)
+        XCTAssertEqual(snapshot.rows.count, 1)
+        snapshot.rows = [Session(.t3, "main", run: "run", project: "Playground", name: "New task",
+                                 phase: .completed, started: now, updated: now+1)]
+        snapshot.includeStarts(batch)
+        XCTAssertEqual(snapshot.rows.first?.phase, .completed)
+    }
+
+    @MainActor
+    func testWatcherHandlesNewAndRotatedLogs() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = home.appendingPathComponent(".codex")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let file = folder.appendingPathComponent("state_5.sqlite-wal")
+        var events = 0
+        let watcher = SessionWatcher(home: home) { sources in
+            XCTAssertEqual(sources, [.codex])
+            events += 1
+        }
+        defer { withExtendedLifetime(watcher) {} }
+        for iteration in 1...3 {
+            if iteration < 3 { try Data([0]).write(to: file, options: .atomic) }
+            else { try Data([1,2,3]).write(to: file) }
+            for _ in 0..<60 where events < iteration { try await Task.sleep(for: .milliseconds(25)) }
+            XCTAssertEqual(events, iteration)
+        }
+    }
+}

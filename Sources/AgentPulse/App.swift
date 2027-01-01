@@ -130,6 +130,11 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
     private var showingMenu = false
     private var updating = false
+    private var watcher: SessionWatcher?
+    private let starts = T3Starts()
+    private var pendingSources: Set<Source> = []
+    private var pendingForce = false
+    private var pendingStarts: [Session] = []
     private var pollTask: Task<Void, Never>?
     private var hoverTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
@@ -331,6 +336,8 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 else if args.contains("--welcome") || FirstRun.shouldShow(in: .standard, paired: sync != nil) {
                     showWelcome()
                 }
+                watcher = SessionWatcher { [weak self] sources in self?.activityChanged(sources) }
+                activityChanged([.t3])
             }
             refresh(force: true)
         }
@@ -378,22 +385,65 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @objc private func didWake() { refresh(force: true) }
     @objc private func reposition() { layout() }
 
-    func refresh(force: Bool) {
-        guard !demo, !updating else { return }
-        pollTask?.cancel()
+    private func activityChanged(_ sources: Set<Source>) {
+        Task {
+            var changed = sources
+            if sources.contains(.t3) {
+                if let batch = await starts.changes() {
+                    if !batch.isEmpty {
+                        if updating { pendingStarts += batch }
+                        local.includeStarts(batch)
+                        publishActivity()
+                        displayActivity()
+                    }
+                } else { changed.remove(.t3) }
+            }
+            if !changed.isEmpty { refresh(force: false, sources: changed) }
+        }
+    }
+
+    func refresh(force: Bool, sources: Set<Source> = Set(Source.allCases)) {
+        guard !demo else { return }
+        if updating {
+            pendingSources.formUnion(sources)
+            pendingForce = pendingForce || force
+            return
+        }
+        let full = force || sources.count == Source.allCases.count
+        if full {
+            pollTask?.cancel()
+            watcher?.reconnect()
+        }
         updating = true
         if force { loading = true }
         Task {
-            let (next, changes) = await monitor.read(force: force)
+            let (next, changes) = await monitor.read(force: force, sources: sources)
+            // A CLI lookup may predate a start observed while it was in flight.
+            // Keep that row until the queued re-read verifies it.
+            let previous = local
             local = next
+            local.includeStarts(pendingStarts)
+            pendingStarts.removeAll()
             loading = false
             updating = false
-            publishActivity()
-            displayActivity(changes: changes)
+            if full || local.rows != previous.rows || local.issues != previous.issues ||
+                local.projects != previous.projects || !changes.isEmpty {
+                publishActivity()
+                displayActivity(changes: changes)
+            }
             if smoke { verify(); return }
-            pollTask = Task {
-                try? await Task.sleep(for: .seconds(next.hasActivity || self.expanded ? 4 : 8))
-                if !Task.isCancelled { self.refresh(force: false) }
+            // Event-driven reads never reset the fallback timer for other sources.
+            if full {
+                pollTask = Task {
+                    try? await Task.sleep(for: .seconds(next.hasActivity || self.expanded ? 4 : 8))
+                    if !Task.isCancelled { self.refresh(force: false) }
+                }
+            }
+            if !pendingSources.isEmpty {
+                let queued = pendingSources, forced = pendingForce
+                pendingSources.removeAll()
+                pendingForce = false
+                refresh(force: forced, sources: queued)
             }
         }
     }
@@ -738,6 +788,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         closing = !open
         if open {
+            if !updating && !smoke && Date().timeIntervalSince(local.checked) > 1 { refresh(force: false) }
             layout(prepare: true)
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()

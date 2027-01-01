@@ -109,7 +109,24 @@ printf '%s\\n' '${JSON.stringify([t])}'
     assert.equal(result.rows[0].t3Environment, env)
     writeFileSync(runtime, JSON.stringify({ serverVersion: '../invalid' }))
     assert.equal(t3Runtime(home, root).type, 'PATH')
+    assert.deepEqual((await read(new Set(['claude']))).rows, result.rows)
     assert.match((await read()).t3Status, /CLI not found/)
+    // An event can arrive during a CLI read. Verify that a new top-level
+    // session is published first, and a failed CLI doesn't leave it running.
+    const metadata = new DatabaseSync(join(user, 'statev2.sqlite'))
+    metadata.exec(`ALTER TABLE orchestration_v2_projection_threads ADD COLUMN title;
+      ALTER TABLE orchestration_v2_projection_threads ADD COLUMN payload_json;
+      INSERT INTO orchestration_v2_projection_threads VALUES
+        ('p','new',NULL,NULL,'New task','{"lineage":{}}'),
+        ('p','child',NULL,NULL,'Hidden','{"lineage":{"relationshipToParent":"subagent"}}');
+      INSERT INTO orchestration_v2_projection_runs
+        SELECT thread_id,'b','running',json_object('startedAt','${new Date().toISOString()}'),NULL,1
+        FROM orchestration_v2_projection_threads WHERE thread_id IN ('new','child')`)
+    metadata.close()
+    let early
+    const lookup = read(new Set(['t3']), (rows) => { early = rows })
+    assert.deepEqual(early.map((r) => r.name), ['New task'])
+    assert.deepEqual((await lookup).rows, [])
     mkdirSync(join(root, 'bin'))
     writeFileSync(join(root, 'bin', 't3'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
     assert.match((await read()).t3Status, /thread list unavailable/)
@@ -136,7 +153,13 @@ console.log('PASS: T3, Claude, Codex, deduplication, expiry and encrypted snapsh
 // connection, command execution or user session data is needed.
 const { WebSocketServer } = await import('ws')
 const { once } = await import('node:events')
-const { start } = await import('./publish.mjs')
+const { start, sessionEvents } = await import('./publish.mjs')
+const fixture = mkdtempSync(join(tmpdir(), 'chimebar-events-'))
+const userdata = join(fixture, 'userdata')
+mkdirSync(userdata)
+let written, detected
+const changes = new DatabaseSync(join(userdata, 'statev2.sqlite'))
+changes.exec('PRAGMA journal_mode=WAL; CREATE TABLE events(id INTEGER);')
 const relay = new WebSocketServer({ host: '127.0.0.1', port: 0 })
 await once(relay, 'listening')
 const cfg = {
@@ -163,18 +186,34 @@ relay.on('connection', (socket, request) => {
     const plain = JSON.parse(Buffer.concat([dec.update(data.subarray(12, -16)), dec.final()]))
     assert.equal(plain.rows[0].t3Environment, env)
     if (++frames === 1) socket.send('refresh')
-    else socket.close(4001, 'Device removed')
+    else if (frames === 2) {
+      written = performance.now()
+      for (let i = 0; i < 8; ++i) changes.exec('INSERT INTO events DEFAULT VALUES')
+    } else {
+      detected = performance.now() - written
+      assert.equal(plain.rows[0].name, 'New session')
+      socket.close(4001, 'Device removed')
+    }
   })
 })
 await assert.rejects(
   start(
     cfg,
-    async () => ({ available: ['T3 Code'], rows: [row] }),
+    async (changed) => {
+      if (changed) assert.deepEqual(changed, new Set(['t3']))
+      return { available: ['T3 Code'], rows: [changed ? { ...row, key: 'new', name: 'New session' } : row] }
+    },
     'http://127.0.0.1:' + relay.address().port,
+    undefined,
+    () => sessionEvents(fixture, fixture, join(fixture, 'codex')),
   ),
   /not authorized/,
 )
-assert.equal(frames, 2)
+changes.close()
+rmSync(fixture, { recursive: true, force: true })
+assert.equal(frames, 3)
+assert.ok(detected < 2000)
+console.log('PASS: file event to encrypted loopback frame in', Math.round(detected), 'ms')
 clearTimeout(deadline)
 relay.close()
 console.log('PASS: authenticated WebSocket, refresh and device removal')

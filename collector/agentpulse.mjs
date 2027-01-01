@@ -76,8 +76,8 @@ async function run() {
       (connected ? 'Connected' : 'Connecting') + '\n' + summary,
     () => process.emit('SIGTERM'))
   try {
-    await start(cfg, async () => {
-      const result = await read()
+    await start(cfg, async (changed, onStarts) => {
+      const result = await read(changed, onStarts)
       summary = 'T3 Code: ' + result.t3Status + ' · Total sessions: ' + result.rows.length
       return result
     }, undefined, (online) => { connected = online })

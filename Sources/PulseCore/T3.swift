@@ -83,7 +83,7 @@ struct T3Thread: Decodable {
     }
 }
 
-struct T3Index {
+struct T3Index: Equatable {
     struct ActiveRun: Equatable {
         let id: String
         let start: Date
@@ -97,7 +97,7 @@ struct T3Index {
         let pending: Bool
         var active: ActiveRun?
     }
-    struct Project {
+    struct Project: Equatable {
         var title: String
         var runs: [String: Run] = [:]
     }
@@ -111,7 +111,7 @@ struct T3Index {
     }
 
     // The installed CLI lists one project at a time. Use the local projection for
-    // project discovery, invalidation, native-session identity and run clocks only.
+    // project discovery, invalidation, native-session identity, run clocks and early starts.
     static func read(_ file: URL) throws -> T3Index {
         try Database.read(file) { db in
             var index = T3Index()
@@ -170,7 +170,7 @@ struct T3Reader {
     }
     private var cache: [String: Cache] = [:]
     private let root = Local.home.appendingPathComponent(".t3")
-    private struct Runtime: Decodable { let pid: Int32 }
+    fileprivate struct Runtime: Decodable { let pid: Int32 }
 
     mutating func poll(now: Date, force: Bool, nativeIDs: inout Set<String>,
                        projects: inout Int, issues: inout [Source: String]) -> [Session] {
@@ -211,5 +211,60 @@ struct T3Reader {
         }
         if failures > 0 { issues[.t3] = "\(failures) of \(projects) projects unavailable" }
         return result
+    }
+}
+
+/// Read only fresh, unambiguous starts while the CLI resolves full thread
+/// status and links. Never infer completions, approvals or elapsed times.
+public actor T3Starts {
+    private let directory: URL
+    private var previous: T3Index?
+    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        directory = home.appendingPathComponent(".t3/userdata")
+    }
+
+    /// nil means an unrelated write. An empty batch still warrants a regular status check.
+    public func changes(now: Date = Date()) -> [Session]? {
+        let file = directory.appendingPathComponent("statev2.sqlite")
+        guard let index = try? T3Index.read(file) else { previous = nil; return [] }
+        let prior = previous
+        previous = index
+        guard index != prior else { return nil }
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent("server-runtime.json")),
+              let runtime = try? JSONDecoder().decode(T3Reader.Runtime.self, from: data),
+              runtime.pid > 1, kill(runtime.pid, 0) == 0 else { return [] }
+
+        var starts: [String: (T3Index.Run, String)] = [:]
+        for (projectID, project) in index.projects {
+            for (key, run) in project.runs {
+                guard run.status == "running", !run.pending, run.end == nil, let start = run.start,
+                      (-1...15).contains(now.timeIntervalSince(start)),
+                      prior?.projects[projectID]?.runs[key] != run else { continue }
+                starts[key] = (run, project.title)
+            }
+        }
+        guard !starts.isEmpty else { return [] }
+        // Reconfirm the same run inside the title query. Older schemas without
+        // lineage fall back to the ordinary CLI path instead of exposing children.
+        return (try? Database.read(file) { db in
+            var result: [Session] = []
+            try db.rows("""
+                SELECT t.thread_id, t.title, r.run_id
+                FROM orchestration_v2_projection_threads t
+                JOIN orchestration_v2_projection_runs r ON r.rowid=(
+                    SELECT rowid FROM orchestration_v2_projection_runs
+                    WHERE thread_id=t.thread_id ORDER BY ordinal DESC LIMIT 1)
+                WHERE t.archived_at IS NULL AND t.deleted_at IS NULL
+                  AND r.status='running' AND r.completed_at IS NULL
+                  AND json_type(t.payload_json,'$.lineage')='object'
+                  AND coalesce(json_extract(t.payload_json,'$.lineage.relationshipToParent'),'') IN ('','fork')
+                """) { row in
+                guard let key = row[0], let (run, project) = starts[key], run.id == row[2],
+                      let start = run.start else { return }
+                result.append(Session(.t3, key, run: run.id, project: project, name: row[1] ?? "Untitled thread",
+                                      phase: .working, started: start, updated: start))
+            }
+            return result
+        }) ?? []
     }
 }

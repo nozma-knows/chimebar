@@ -100,17 +100,31 @@ public actor Monitor {
     private var t3 = T3Reader()
     private var claude = ClaudeReader()
     private var activity = Activity()
+    private var rows: [Source: [Session]] = [:]
+    private var issues: [Source: String] = [:]
+    private var projects = 0
+    private var nativeIDs: Set<String> = []
+
     public init() {}
 
-    public func read(force: Bool = false) -> (Snapshot, [Session]) {
+    public func read(force: Bool = false, sources: Set<Source> = Set(Source.allCases)) -> (Snapshot, [Session]) {
         let now = Date()
-        var issues: [Source: String] = [:], projects = 0, nativeIDs: Set<String> = []
-        var sessions = t3.poll(now: now, force: force, nativeIDs: &nativeIDs, projects: &projects, issues: &issues)
-        do { sessions += try claude.poll(now: now) }
-        catch { issues[.claude] = "Session list unavailable" }
-        do { sessions += try CodexReader.rows(dir: Local.home.appendingPathComponent(".codex"), now: now) }
-        catch { issues[.codex] = "Turn metadata unavailable" }
-        var result = activity.merge(sessions, nativeIDs: nativeIDs, issues: issues, now: now)
+        let selected = rows.isEmpty || force ? Set(Source.allCases) : sources
+        for source in selected { issues[source] = nil }
+        if selected.contains(.t3) {
+            projects = 0
+            nativeIDs = []
+            rows[.t3] = t3.poll(now: now, force: force, nativeIDs: &nativeIDs, projects: &projects, issues: &issues)
+        }
+        if selected.contains(.claude) {
+            do { rows[.claude] = try claude.poll(now: now) }
+            catch { rows[.claude] = []; issues[.claude] = "Session list unavailable" }
+        }
+        if selected.contains(.codex) {
+            do { rows[.codex] = try CodexReader.rows(dir: Local.home.appendingPathComponent(".codex"), now: now) }
+            catch { rows[.codex] = []; issues[.codex] = "Turn metadata unavailable" }
+        }
+        var result = activity.merge(rows.values.flatMap { $0 }, nativeIDs: nativeIDs, issues: issues, now: now)
         result.0.projects = projects
         return result
     }

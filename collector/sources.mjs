@@ -117,7 +117,7 @@ export function codexRows(dir) {
   })
 }
 
-function projection(path) {
+function projection(path, previous, now) {
   return sidecar(path, (db) => {
     const projects = db
       .prepare(
@@ -151,7 +151,27 @@ function projection(path) {
         .all()
         .map((r) => r.id),
     )
-    return { projects, runs, native, byProject }
+    // Read titles only for fresh top-level starts in this same SQLite snapshot.
+    // Older schemas can continue using the ordinary CLI path.
+    const starts = []
+    let lookup
+    for (const run of runs.values()) {
+      const prior = previous?.get(run.thread_id)
+      if (!previous || (prior?.run_id === run.run_id && prior.status === 'running') ||
+          run.status !== 'running' || run.pending || run.completed_at ||
+          !(date(run.started) >= now - 15 && date(run.started) <= now + 1)) continue
+      const project = projects.find((p) => p.project_id === run.project_id)
+      if (!project) continue
+      try {
+        lookup ??= db.prepare(`SELECT title FROM orchestration_v2_projection_threads
+          WHERE thread_id=? AND json_type(payload_json,'$.lineage')='object'
+          AND coalesce(json_extract(payload_json,'$.lineage.relationshipToParent'),'') IN ('','fork')`)
+        const thread = lookup.get(run.thread_id)
+        if (thread) starts.push(t3Row({ threadId: run.thread_id, latestRunId: run.run_id,
+          status: 'running', title: thread.title }, project.title, run))
+      } catch { break }
+    }
+    return { projects, runs, native, byProject, starts }
   })
 }
 export function select(rows, native, now) {
@@ -264,17 +284,27 @@ export function reader(home = homedir(), root = process.env.T3CODE_HOME ? resolv
         })
       ).stdout,
     )
-  return async () => {
-    const now = Date.now() / 1000,
-      rows = [],
-      available = []
-    let native = new Set()
-    const db = join(root, 'userdata', 'statev2.sqlite')
-    let t3Status
+  let previousRuns, native = new Set(), t3Status, t3Available, t3 = [], codex, claudeAvailable = false
+  const db = join(root, 'userdata', 'statev2.sqlite')
+  async function readT3(now, onStarts) {
+    native = new Set()
+    const prior = t3
+    t3 = []
+    t3Available = undefined
     try {
-      const index = projection(db)
+      const index = projection(db, previousRuns, now)
+      previousRuns = index.runs
       const runtime = t3Runtime(home, root)
       native = index.native
+      if (onStarts && index.starts.length) {
+        const latest = new Map(prior.map((row) => [row.key, row]))
+        for (const row of index.starts) {
+          const old = latest.get(row.key)
+          if (old && old.updated >= row.updated) continue
+          latest.set(row.key, { ...row, t3Environment: old?.t3Environment })
+        }
+        onStarts(select([...latest.values(), ...claude.values(), ...(codex ?? [])], native, now))
+      }
       let failed = 0, reason = ''
       const live = new Set(index.projects.map((p) => p.project_id))
       for (const id of cache.keys()) if (!live.has(id)) cache.delete(id)
@@ -294,7 +324,7 @@ export function reader(home = homedir(), root = process.env.T3CODE_HOME ? resolv
             }
             cache.set(id, entry)
           }
-          rows.push(...entry.rows)
+          t3.push(...entry.rows)
         } catch (error) {
           reason = error.code === 'ENOENT' ? 'CLI not found' : error.code === 'EACCES' ? 'CLI not executable'
             : error.killed ? 'thread list timed out' : 'thread list unavailable'
@@ -303,29 +333,36 @@ export function reader(home = homedir(), root = process.env.T3CODE_HOME ? resolv
         }
       }
       const total = index.projects.length
-      if (failed < total) available.push(failed ? 'T3 Code (partial)' : 'T3 Code')
+      if (failed < total) t3Available = failed ? 'T3 Code (partial)' : 'T3 Code'
       t3Status = total === 0 ? 'no active projects in index'
         : runtime.type + ' · ' + (total - failed) + '/' + total + ' projects read' + (failed ? ' · ' + reason : '')
     } catch {
       t3Status = existsSync(db) ? 'index unreadable or unsupported' : 'index not found for this user'
       cache.clear()
     }
-    try {
-      claude = claudeRows(
-        await list(binary('claude', '.local/bin'), ['agents', '--json', '--all']),
-        claude,
-        now,
-      )
-      rows.push(...claude.values())
-      available.push('Claude Code')
-    } catch {
-      claude.clear()
+  }
+  return async (changed, onStarts) => {
+    const now = Date.now() / 1000
+    if (!changed || changed.has('t3')) await readT3(now, onStarts)
+    if (!changed || changed.has('claude')) {
+      try {
+        claude = claudeRows(
+          await list(binary('claude', '.local/bin'), ['agents', '--json', '--all']),
+          claude,
+          now,
+        )
+        claudeAvailable = true
+      } catch {
+        claude.clear()
+        claudeAvailable = false
+      }
     }
-    try {
-      rows.push(...codexRows(process.env.CODEX_HOME || join(home, '.codex')))
-      available.push('Codex')
-    } catch {}
-    const selected = select(rows, native, now)
+    if (!changed || changed.has('codex')) {
+      try { codex = codexRows(process.env.CODEX_HOME || join(home, '.codex')) }
+      catch { codex = undefined }
+    }
+    const available = [t3Available, claudeAvailable && 'Claude Code', codex && 'Codex'].filter(Boolean)
+    const selected = select([...t3, ...claude.values(), ...(codex ?? [])], native, now)
     const count = selected.filter((row) => row.source === 'T3 Code').length
     return { rows: selected, available, t3Status: t3Status + ' · ' + count + ' sessions' }
   }

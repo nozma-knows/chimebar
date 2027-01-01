@@ -44,6 +44,8 @@ This repository contains the Mac app, local monitoring, dashboard, alerts, porta
 | Claude Code | Active CLI sessions reported by `claude agents --json --all` |
 | Codex | Local thread and turn metadata in compatible SQLite indexes |
 
+Chimebar watches for session metadata changes on each machine. A new T3 run can appear before its link is ready. Full checks every four to eight seconds on Mac and six to twelve seconds on the VM cover missed events. Update the machine running the agent to get faster detection.
+
 The app does not query chat message tables. CLI output and session titles can contain private information. Timing and state depend on available metadata. A sleeping machine or a short turn between polls can leave gaps.
 
 ## Add or manage a Linux workspace
