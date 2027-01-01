@@ -6,6 +6,18 @@ import XCTest
 final class AccountTests: XCTestCase {
     let value = String(repeating: "a", count: 43)
 
+    func testStorePricesOnlyLoadForAccountsThatCanSubscribe() {
+        for state: AccountPlan.State in [.owner, .pro, .beta, .payment, .free, .trial, .expired] {
+            for portal in [false, true] {
+                let plan = AccountPlan(state: state, sandbox: true, portal: portal, until: nil, ending: nil, interval: nil)
+                switch state {
+                case .free, .trial, .expired: XCTAssertEqual(plan.showsStoreOffers, !portal)
+                case .owner, .pro, .beta, .payment: XCTAssertFalse(plan.showsStoreOffers)
+                }
+            }
+        }
+    }
+
     func testCollectorPairingBoundToAccountAndFixedOrigin() throws {
         let account = AccountAccess(account: value, token: value)
         XCTAssertTrue(account.acceptsCollectorCode(value + "." + value))

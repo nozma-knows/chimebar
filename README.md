@@ -2,7 +2,11 @@
 
 Keep an eye on T3 Code, Claude Code and Codex from the macOS menu bar. See which sessions are working, which need a reply and which just finished. Click a session to reopen it or see the available ways to continue.
 
-The Mac app and Linux collector are open source under [Apache 2.0](LICENSE). Local monitoring is free and needs no account. [Hosted sync](https://chimebar.com/) is a separate private beta. You can build and use the app without an invitation.
+**[Download Chimebar for Mac](https://github.com/Milbo-LLC/chimebar/releases/download/v1.0.0/Chimebar-1.0.0.dmg)** · [All releases](https://github.com/Milbo-LLC/chimebar/releases) · [Setup guide](https://chimebar.com/setup.html)
+
+Open the signed and notarized disk image, drag Chimebar into Applications and open it from there. Look for the three bars in the menu bar. Requires macOS 14 or later on Apple silicon or Intel.
+
+The Mac app and Linux collector are open source under [Apache 2.0](LICENSE). Local monitoring is free and needs no account. Optional encrypted sync is free during the beta, with room for 25 groups. No card or subscription is required.
 
 <img src="docs/dashboard.png" width="392" alt="Chimebar with demo sessions grouped by machine and status">
 
@@ -60,7 +64,7 @@ Click an input, failure or completion notification to open its thread, just like
 
 ## What's included
 
-This repository contains the Mac app, local monitoring, dashboard, alerts, portable collector and client-side sync and account code. Local monitoring works without an account. The optional Chimebar hosted service handles sign-in, device approval, encrypted activity delivery and subscription access. Its server implementation and deployment tools are maintained separately. The hosted service is in private beta. Building the clients does not grant hosted access. The default builds use the earlier service, which now accepts new devices only for existing groups. If you have a current Chimebar invitation, build with `AGENTPULSE_CHANNEL=production ./scripts/build.sh` and follow [setup on your Mac](https://chimebar.com/setup.html). Existing pairings stay on their original service. Keep an approved Mac connected to the earlier service until you are ready to move all your devices. Removing its last Mac closes that group.
+This repository contains the Mac app, local monitoring, dashboard, alerts, portable collector and client-side sync and account code. Local monitoring works without an account. The optional Chimebar hosted service handles sign-in, device approval, encrypted activity delivery and subscription access. Its server implementation and deployment tools are maintained separately. To use the current sync beta from source, build with `AGENTPULSE_CHANNEL=production ./scripts/build.sh` and follow [setup on your Mac](https://chimebar.com/setup.html). Without that flag, local builds use the earlier service, which only accepts new devices for existing groups. Existing pairings stay on their original service. Keep an approved Mac connected to the earlier service until you are ready to move all your devices. Removing its last Mac closes that group.
 
 | Source | What Chimebar checks |
 | --- | --- |

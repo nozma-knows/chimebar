@@ -13,6 +13,7 @@ public struct AccountPlan: Decodable, Equatable, Sendable {
 
     public var endDate: Date? { until.map { Date(timeIntervalSince1970: $0 / 1000) } }
     public var syncPaused: Bool { [.free, .expired, .payment].contains(state) }
+    public var showsStoreOffers: Bool { !portal && [.free, .expired, .trial].contains(state) }
     static let beta = AccountPlan(state: .beta, sandbox: false, portal: false, until: nil, ending: nil, interval: nil)
 }
 

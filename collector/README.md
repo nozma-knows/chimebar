@@ -8,7 +8,7 @@ Version 0.4.4 watches T3 and Codex database changes and Claude session registrat
 
 ## Install from a Mac
 
-Chimebar v1.0.0-rc.11 includes collector v0.4.4. From a signed-in Mac with existing SSH access, use **Manage Machines… → Add or Manage VM…**. The [in-app guide](../README.md#add-or-manage-a-linux-workspace) describes checks, approval, updates and removal. Managed releases live under `~/.agentpulse/releases/`. The same commands below work from the managed version directory. Use the manual path if your SSH setup requires interactive login.
+Chimebar v1.0.0 includes collector v0.4.4. From a signed-in Mac with existing SSH access, use **Manage Machines… → Add or Manage VM…**. The [in-app guide](../README.md#add-or-manage-a-linux-workspace) describes checks, approval, updates and removal. Managed releases live under `~/.agentpulse/releases/`. The same commands below work from the managed version directory. Use the manual path if your SSH setup requires interactive login.
 
 ## Connect a Linux VM
 

@@ -266,7 +266,11 @@ private struct AccountView: View {
             Button("Cancel", role: .cancel) {}
             Button("Delete Account", role: .destructive) { model.deleteAccount() }
         } message: {
+            #if APP_STORE
             Text("This removes your login and all paired devices. Your local agent conversations stay on each machine. Apple subscriptions must be canceled separately in App Store subscriptions. This can’t be undone.")
+            #else
+            Text("This removes your login and all paired devices. Your local agent conversations stay on each machine. This can’t be undone.")
+            #endif
         }
         .alert("Sign out of Chimebar on this Mac?", isPresented: $signOut) {
             Button("Cancel", role: .cancel) {}
@@ -343,8 +347,10 @@ private struct AccountView: View {
                 Button("Delete Account…", role: .destructive) { deleting = true }
                     .buttonStyle(.link).foregroundStyle(.red).font(.callout)
                 Spacer()
+                #if APP_STORE
                 Link("Apple Subscriptions", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
                     .font(.callout)
+                #endif
             }
             HStack {
                 Button("Sign Out…") { signOut = true }

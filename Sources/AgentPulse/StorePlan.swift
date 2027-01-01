@@ -6,6 +6,7 @@ import PulseCore
 @MainActor final class StorePurchases: ObservableObject {
     static let products = ["com.chimebar.mac.pro.year", "com.chimebar.mac.pro.month"]
     @Published var offers: [Product] = []
+    @Published private(set) var offerError: String?
     @Published var busy = false
     @Published var message: String?
     private var listener: Task<Void, Never>?
@@ -17,6 +18,7 @@ import PulseCore
         listener?.cancel()
         retry?.cancel()
         identity = nil
+        offerError = nil
         message = nil
         offers = []
         guard let account = controller.collectorAccess else { return }
@@ -36,11 +38,17 @@ import PulseCore
     }
 
     func load() async {
+        offerError = nil
         do {
             let products = try await Product.products(for: Self.products)
+            guard !Task.isCancelled else { return }
             offers = Self.products.compactMap { id in products.first { $0.id == id && $0.type == .autoRenewable } }
-            if offers.isEmpty { message = "Subscriptions aren’t available in this storefront yet." }
-        } catch { message = "Couldn’t load App Store prices. Try again." }
+            if offers.isEmpty { offerError = "Subscriptions aren’t available in this storefront yet." }
+        } catch {
+            guard !Task.isCancelled else { return }
+            offers = []
+            offerError = "Couldn’t load App Store prices. Try again."
+        }
     }
 
     func purchase(_ product: Product, controller: Controller) async {
@@ -105,7 +113,11 @@ struct PlanView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ProHeader(status: controller.plan?.state == .owner ? "Lifetime" : nil)
-            if controller.signedIn {
+            if controller.signedIn && controller.plan?.state == .owner {
+                Text("Your account includes lifetime Pro access. No payment or renewal is required.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Manage Machines", action: machines).buttonStyle(PulseAction(primary: true))
+            } else if controller.signedIn {
                 StoreOffers(controller: controller, store: controller.storePurchases)
             } else {
                 Text("Local monitoring is free. Sign in to share activity across devices or restore a subscription.")
@@ -125,7 +137,7 @@ private struct StoreOffers: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let plan = controller.plan {
-                if [.free, .expired, .trial].contains(plan.state) && !plan.portal {
+                if plan.showsStoreOffers {
                     ForEach(store.offers, id: \.id) { product in
                         HStack {
                             Text(product.id.hasSuffix(".year") ? "Annual" : "Monthly").fontWeight(.semibold)
@@ -135,8 +147,12 @@ private struct StoreOffers: View {
                             }.buttonStyle(PulseAction(primary: true))
                         }
                     }
-                    Text("Your Apple Account is charged at confirmation. Subscriptions renew automatically unless canceled at least 24 hours before the next billing date.")
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if let error = store.offerError {
+                        Text(error).font(.callout).foregroundStyle(.secondary)
+                    } else if !store.offers.isEmpty {
+                        Text("Your Apple Account is charged at confirmation. Subscriptions renew automatically unless canceled at least 24 hours before the next billing date.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 } else if plan.syncPaused {
                     Text("Sync is paused. Check the account you used to subscribe.")
                 } else {
@@ -152,7 +168,11 @@ private struct StoreOffers: View {
                 Link("Manage Subscriptions", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
                 if store.busy { ProgressView().controlSize(.small) }
             }
-        }.disabled(store.busy).task { await store.load() }
+        }
+        .disabled(store.busy)
+        .task(id: controller.plan?.showsStoreOffers) {
+            if controller.plan?.showsStoreOffers == true { await store.load() }
+        }
     }
 }
 #endif
