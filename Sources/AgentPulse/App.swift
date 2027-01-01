@@ -140,17 +140,30 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var completionSound = UserDefaults.standard.object(forKey: "completionSound") as? Bool ?? true {
         didSet { if savesSettings { UserDefaults.standard.set(completionSound, forKey: "completionSound") } }
     }
-    @Published private(set) var soundDisabled = false
+    @Published private(set) var notificationAccess: NotificationAccess?
+    @Published private(set) var requestingAlerts = false
+    @Published private(set) var notificationFeedback: String?
+    private var permissionCheck: Task<Void, Never>?
+
+    // UNUserNotificationCenter.current() requires an installed app bundle, even for reads.
+    private var notificationCenter: UNUserNotificationCenter?
+
+    private func readAccess() async -> NotificationAccess {
+        guard let notificationCenter else { return .unavailable }
+        return NotificationAccess(await notificationCenter.notificationSettings())
+    }
+
     func checkNotificationSettings() {
-        guard savesSettings, Bundle.main.bundleIdentifier != nil else { return }
-        Task {
-            let settings = await UNUserNotificationCenter.current().notificationSettings()
-            notificationDenied = settings.authorizationStatus == .denied
-            soundDisabled = settings.authorizationStatus == .authorized && settings.soundSetting == .disabled
+        guard notificationCenter != nil, !requestingAlerts else { return }
+        permissionCheck?.cancel()
+        permissionCheck = Task {
+            let current = await readAccess()
+            guard !Task.isCancelled else { return }
+            if current == .unrequested && notificationAccess == .unavailable { return }
+            if current != notificationAccess { notificationFeedback = nil }
+            notificationAccess = current
         }
     }
-    @Published private(set) var requestingAlerts = false
-    @Published private(set) var notificationDenied = false
     @Published private(set) var menuOnly = false
     private var placement: Placement?
     private var drag: PanelDrag?
@@ -178,7 +191,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 return
             }
             softwareUpdates.start()
-            UNUserNotificationCenter.current().delegate = self
+            if Bundle.main.bundleURL.pathExtension == "app" {
+                notificationCenter = .current()
+                notificationCenter?.delegate = self
+            }
         }
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = status.button {
@@ -238,6 +254,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 if args.contains("--account") { showAccount() }
                 else if args.contains("--plan") { showPlan() }
                 else if args.contains("--machines") { showMachines() }
+                else if args.contains("--notifications") { presentPreferences(.settings(.alerts)) }
                 else if args.contains("--settings") { showSettings() }
                 else if args.contains("--welcome") || FirstRun.shouldShow(in: .standard, paired: sync != nil) {
                     showWelcome()
@@ -325,8 +342,8 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 guard let row = snapshot.rows.first(where: { $0.id == event.id && $0.phase == event.phase }) else { continue }
                 if row.phase == .completed {
                     if let item = next.record(row, now: now), let request = bannerMode.request(for: item, sound: completionSound),
-                       Bundle.main.bundleIdentifier != nil {
-                        UNUserNotificationCenter.current().add(request) { _ in }
+                       let notificationCenter {
+                        notificationCenter.add(request) { _ in }
                     }
                 } else if alerts { notify(row.source, row.phase) }
             }
@@ -750,8 +767,8 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         guard completions != next else { return }
         let dropped = Set(completions.items.map(\.id)).subtracting(next.items.map(\.id))
         completions = next
-        if savesSettings, !dropped.isEmpty, Bundle.main.bundleIdentifier != nil {
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: Array(dropped))
+        if !dropped.isEmpty {
+            notificationCenter?.removeDeliveredNotifications(withIdentifiers: Array(dropped))
         }
     }
 
@@ -1052,46 +1069,92 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func setBanners(_ mode: CompletionBanners) {
-        changeNotifications(enabling: mode != .off) { [weak self] enabled in
-            guard let self else { return }
-            bannerMode = enabled ? mode : .off
-            UserDefaults.standard.set(bannerMode.rawValue, forKey: "completionBanners")
-        }
+        guard notificationCenter != nil, !requestingAlerts else { return }
+        bannerMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: "completionBanners")
+        notificationFeedback = nil
+        if mode != .off { enableNotifications() }
     }
 
     @objc func toggleAlerts() {
-        changeNotifications(enabling: !alerts) { [weak self] enabled in
-            guard let self else { return }
-            // Older versions derived completion banners from the alerts preference.
-            UserDefaults.standard.set(bannerMode.rawValue, forKey: "completionBanners")
-            alerts = enabled
-            UserDefaults.standard.set(enabled, forKey: "alerts")
+        guard notificationCenter != nil, !requestingAlerts else { return }
+        // Older versions derived completion banners from the alerts preference.
+        UserDefaults.standard.set(bannerMode.rawValue, forKey: "completionBanners")
+        alerts.toggle()
+        UserDefaults.standard.set(alerts, forKey: "alerts")
+        notificationFeedback = nil
+        if alerts { enableNotifications() }
+    }
+
+    func enableNotifications() {
+        guard let notificationCenter, !requestingAlerts else { return }
+        permissionCheck?.cancel()
+        requestingAlerts = true
+        Task {
+            var redirected = false
+            notificationAccess = await NotificationAccess.enable(read: readAccess, request: {
+                _ = try await notificationCenter.requestAuthorization(options: [.alert, .sound])
+            }, openSettings: {
+                redirected = true
+                openNotificationSettings()
+            })
+            requestingAlerts = false
+            if preferences == nil && !redirected && notificationAccess?.warning != nil {
+                presentPreferences(.settings(.alerts))
+            }
         }
     }
 
-    private func changeNotifications(enabling: Bool, apply: @escaping (Bool) -> Void) {
-        guard savesSettings, !requestingAlerts, Bundle.main.bundleIdentifier != nil else { return }
-        if !enabling { apply(false); return }
-        requestingAlerts = true
+    func openNotificationSettings() {
+        let workspace = NSWorkspace.shared
+        let urls = NotificationAccess.settingsURLs(bundleID: Bundle.main.bundleIdentifier)
+        notificationFeedback = nil
         Task {
-            let center = UNUserNotificationCenter.current()
-            let allowed = (try? await center.requestAuthorization(options: [.alert, .sound])) == true
-            requestingAlerts = false
-            notificationDenied = !allowed
-            apply(allowed)
-            checkNotificationSettings()
-            if !allowed && preferences == nil { openPinned(); toast("Allow Chimebar in System Settings → Notifications") }
+            // A cold launch can drop the app-specific link while the sidebar loads.
+            let settings = "com.apple.systempreferences"
+            if NSRunningApplication.runningApplications(withBundleIdentifier: settings).isEmpty,
+               let app = workspace.urlForApplication(withBundleIdentifier: settings) {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = false
+                _ = try? await workspace.openApplication(at: app, configuration: config)
+            }
+            for url in urls {
+                if workspace.open(url) { return }
+            }
+            notificationFeedback = "Open System Settings → Notifications → Chimebar."
+        }
+    }
+
+    func testNotification() {
+        guard let notificationCenter, !requestingAlerts else { return }
+        requestingAlerts = true
+        permissionCheck?.cancel()
+        Task {
+            defer { requestingAlerts = false }
+            notificationAccess = await readAccess()
+            guard case .allowed = notificationAccess else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Chimebar test"
+            content.body = "This is a test notification. No action needed."
+            content.sound = (alerts && attentionSound) || (bannerMode != .off && completionSound) ? .default : nil
+            do {
+                try await notificationCenter.add(UNNotificationRequest(
+                    identifier: "chimebar.test", content: content, trigger: nil))
+                notificationFeedback = "Test sent. If it’s hidden, check Focus."
+            } catch {
+                notificationFeedback = "Couldn’t send the test. Check notification settings."
+            }
         }
     }
 
     private func notify(_ source: Source, _ phase: Phase) {
-        guard Bundle.main.bundleIdentifier != nil else { return }
+        guard let notificationCenter else { return }
         let content = UNMutableNotificationContent()
         content.title = source.rawValue
         content.body = phase == .input ? "An agent needs your input." :
             "An agent run failed."
         content.sound = attentionSound ? .default : nil
-        UNUserNotificationCenter.current().add(UNNotificationRequest(
+        notificationCenter.add(UNNotificationRequest(
             identifier: "attention." + UUID().uuidString, content: content, trigger: nil)) { _ in }
     }
 

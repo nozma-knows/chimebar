@@ -3,6 +3,54 @@ import PulseCore
 @testable import AgentPulse
 
 final class CompletionBannerTests: XCTestCase {
+    @MainActor
+    func testNotificationPermissionRouting() async {
+        let allowed = NotificationAccess.allowed(banners: true, sounds: true)
+        var state = NotificationAccess.unrequested
+        var prompts = 0, redirects = 0
+        func enable(_ decision: NotificationAccess) async -> NotificationAccess {
+            await NotificationAccess.enable(read: { state }, request: {
+                prompts += 1
+                state = decision
+            }, openSettings: { redirects += 1 })
+        }
+        let denied = await enable(.blocked)
+        XCTAssertEqual(denied, .blocked)
+        XCTAssertEqual(prompts, 1)
+        XCTAssertEqual(redirects, 0)
+        let retry = await enable(allowed)
+        XCTAssertEqual(retry, .blocked)
+        XCTAssertEqual(prompts, 1)
+        XCTAssertEqual(redirects, 1)
+        state = allowed
+        let afterSettings = await enable(.blocked)
+        XCTAssertEqual(afterSettings, allowed)
+        XCTAssertEqual(prompts, 1)
+        XCTAssertEqual(redirects, 1)
+        state = .unrequested
+        let approved = await enable(allowed)
+        XCTAssertEqual(approved, allowed)
+        XCTAssertEqual(prompts, 2)
+        XCTAssertEqual(redirects, 1)
+        let error = await NotificationAccess.enable(read: { .unrequested }, request: {
+            throw CocoaError(.userCancelled)
+        }, openSettings: { XCTFail() })
+        XCTAssertEqual(error, .unavailable)
+    }
+
+    func testNotificationSettingsDestinationAndWarnings() {
+        let urls = NotificationAccess.settingsURLs(bundleID: "local.agentpulse.monitor")
+        XCTAssertEqual(urls.map(\.absoluteString), [
+            "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=local.agentpulse.monitor",
+            "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        ])
+        XCTAssertEqual(NotificationAccess.settingsURLs(bundleID: nil), [urls.last!])
+        XCTAssertNil(NotificationAccess.allowed(banners: true, sounds: true).warning)
+        XCTAssertNotNil(NotificationAccess.allowed(banners: false, sounds: true).warning)
+        XCTAssertNotNil(NotificationAccess.allowed(banners: true, sounds: false).warning)
+        XCTAssertNotNil(NotificationAccess.blocked.warning)
+    }
+
     func testDisclosureAndOpaqueNotificationTargets() throws {
         var list = Completions()
         let now = Date()

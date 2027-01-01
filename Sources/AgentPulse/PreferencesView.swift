@@ -129,6 +129,9 @@ struct PreferencesView: View {
         }
         .frame(width: 728, height: 556)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: navigation.page, initial: true) { _, page in
+            if page == .settings(.alerts) || page == .guide(.preferences) { controller.checkNotificationSettings() }
+        }
         .toggleStyle(.switch)
         .tint(Color.pulseAccent)
         .sheet(isPresented: $showCollector) { CollectorSetup(controller: controller, model: CollectorSetupModel()) }
@@ -316,7 +319,32 @@ struct PreferencesView: View {
         }
     }
 
+    @ViewBuilder private var notificationNotice: some View {
+        let access = controller.notificationAccess
+        if let warning = access?.warning {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "bell.slash.fill")
+                    .foregroundStyle(Color.orange).font(.system(size: 16))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(warning.title).fontWeight(.semibold)
+                    Text(warning.detail).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if access == .unavailable {
+                    Button("Try Again", action: controller.enableNotifications).buttonStyle(PulseAction())
+                }
+                Button("Open Settings", action: controller.openNotificationSettings)
+                    .buttonStyle(PulseAction(primary: true))
+                    .help("Open System Settings → Notifications → Chimebar")
+            }
+            .padding(12)
+            .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
     @ViewBuilder private var notificationControls: some View {
+        notificationNotice
         Group {
             SettingSwitch("Input and failure alerts", isOn: Binding(get: { controller.alerts }, set: { _ in controller.toggleAlerts() }))
             if !navigation.page.inGuide && controller.alerts {
@@ -338,9 +366,8 @@ struct PreferencesView: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
         }.disabled(controller.requestingAlerts)
-        if controller.notificationDenied {
-            Text("Allow Chimebar in System Settings → Notifications, then try again.")
-                .font(.callout).foregroundStyle(.secondary)
+        if let message = controller.notificationFeedback {
+            Text(message).font(.callout).foregroundStyle(.secondary)
         }
     }
 
@@ -483,11 +510,19 @@ struct PreferencesView: View {
                         SettingsGroup {
                             notificationControls
                         }
-                        if controller.soundDisabled {
-                            Label("Sounds are off for Chimebar in System Settings → Notifications.", systemImage: "speaker.slash")
-                                .foregroundStyle(Color.orange).font(.callout)
-                        } else {
-                            Text("Enable an alert to choose whether it plays the default macOS sound.")
+                        if case .allowed = controller.notificationAccess {
+                            HStack {
+                                Button("Send Test", action: controller.testNotification)
+                                    .buttonStyle(PulseAction())
+                                    .disabled(controller.requestingAlerts || (!controller.alerts && controller.bannerMode == .off))
+                                Spacer()
+                                if controller.notificationAccess?.warning == nil {
+                                    Button("Notification Settings…", action: controller.openNotificationSettings)
+                                        .buttonStyle(.link)
+                                }
+                            }
+                        } else if controller.notificationAccess == .unrequested {
+                            Text("Turn on an alert, then choose Allow when macOS asks.")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         BannerPreview(mode: controller.bannerMode)
