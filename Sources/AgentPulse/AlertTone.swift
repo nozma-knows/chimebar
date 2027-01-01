@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CryptoKit
 import UserNotifications
 
 enum AlertEvent: String, CaseIterable {
@@ -53,10 +54,42 @@ enum AlertTone: Equatable, Codable {
 
     var file: URL? { location(in: Self.soundsFolder) }
 
-    var sound: UNNotificationSound? {
+    // Notification Center can accept a bundle filename but play the system alert.
+    // Give it a user Sounds file, with a fresh name if the bundled audio changes.
+    func notificationFile(in folder: URL, resources: URL? = Bundle.main.resourceURL) throws -> URL? {
+        switch self {
+        case .silent, .system: return nil
+        case .custom:
+            guard let url = location(in: folder), FileManager.default.isReadableFile(atPath: url.path)
+            else { throw CocoaError(.fileReadNoSuchFile) }
+            return url
+        case .chime, .bloom:
+            guard let resources else { throw CocoaError(.fileReadNoSuchFile) }
+            let source = resources.appendingPathComponent("Chimebar" + title + ".wav")
+            let bytes = try Data(contentsOf: source)
+            let version = SHA256.hash(data: bytes).prefix(6).map { String(format: "%02x", $0) }.joined()
+            let url = folder.appendingPathComponent("Chimebar-\(title)-\(version).wav")
+            let manager = FileManager.default
+            if !manager.fileExists(atPath: url.path) {
+                try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+                try bytes.write(to: url, options: .withoutOverwriting)
+            }
+            guard try Data(contentsOf: url, options: .mappedIfSafe) == bytes else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return url
+        }
+    }
+
+    func resolvedSound() throws -> UNNotificationSound? {
         if self == .silent { return nil }
-        guard let file, FileManager.default.isReadableFile(atPath: file.path) else { return .default }
-        return UNNotificationSound(named: UNNotificationSoundName(rawValue: file.lastPathComponent))
+        guard let url = try notificationFile(in: Self.soundsFolder) else { return .default }
+        return UNNotificationSound(named: .init(rawValue: url.lastPathComponent))
+    }
+
+    var sound: UNNotificationSound? {
+        // Keep a live alert audible if its imported file has gone missing.
+        do { return try resolvedSound() } catch { return .default }
     }
 
     // Convert the selected file to small, uncompressed PCM. No external path,

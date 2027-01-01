@@ -1205,6 +1205,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         guard event == .attention ? alerts : bannerMode != .off else { return }
         stopPreview()
         guard let notificationCenter, !requestingAlerts else { return }
+        let selection = tone(for: event)
         requestingAlerts = true
         permissionCheck?.cancel()
         Task {
@@ -1214,11 +1215,16 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             let content = UNMutableNotificationContent()
             content.title = "Chimebar test · " + event.title
             content.body = "This is a test notification. No action needed."
-            content.sound = tone(for: event).sound
+            do {
+                content.sound = try selection.resolvedSound()
+            } catch {
+                notificationFeedback = "Couldn’t load \(selection.title). Choose another sound or import the file again."
+                return
+            }
             do {
                 try await notificationCenter.add(UNNotificationRequest(
                     identifier: "chimebar.test", content: content, trigger: nil))
-                notificationFeedback = "Test sent. If it’s hidden, check Focus."
+                notificationFeedback = "\(event.title) test sent · \(selection.title)"
             } catch {
                 notificationFeedback = "Couldn’t send the test. Check notification settings."
             }

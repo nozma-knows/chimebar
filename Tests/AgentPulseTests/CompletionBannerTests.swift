@@ -72,6 +72,36 @@ final class CompletionBannerTests: XCTestCase {
         XCTAssertEqual(CompletionBanners.preferredStyle(in: prefs), .detailed)
     }
 
+    func testNotificationFilesMatchSelectedAudioAndRecoverAfterRemoval() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Sounds")
+        XCTAssertNil(try AlertTone.silent.resolvedSound())
+        XCTAssertEqual(try AlertTone.system.resolvedSound(), .default)
+        XCTAssertThrowsError(try AlertTone.custom(UUID()).notificationFile(in: folder))
+        let suite = UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        AlertEvent.attention.save(.bloom, in: prefs)
+        AlertEvent.completion.save(.chime, in: prefs)
+        for event in AlertEvent.allCases {
+            let expected = event == .attention ? "ChimebarBloom.wav" : "ChimebarChime.wav"
+            let bytes = try Data(contentsOf: resources.appendingPathComponent(expected))
+            let tone = event.tone(in: prefs)
+            let url = try XCTUnwrap(tone.notificationFile(in: folder, resources: resources))
+            XCTAssertEqual(url.deletingLastPathComponent().path, folder.path)
+            XCTAssertEqual(try Data(contentsOf: url), bytes)
+            try FileManager.default.removeItem(at: url)
+            XCTAssertEqual(try tone.notificationFile(in: folder, resources: resources), url)
+            XCTAssertEqual(try Data(contentsOf: url), bytes)
+            let unrelated = Data("Do not replace".utf8)
+            try unrelated.write(to: url)
+            XCTAssertThrowsError(try tone.notificationFile(in: folder, resources: resources))
+            XCTAssertEqual(try Data(contentsOf: url), unrelated)
+        }
+    }
+
     func testCustomToneCreatesLocalPCMWithoutTheSourceName() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -81,6 +111,7 @@ final class CompletionBannerTests: XCTestCase {
             let source = resources.appendingPathComponent(name + ".wav")
             let tone = try AlertTone.imported(from: source, folder: folder)
             let output = try XCTUnwrap(tone.location(in: folder))
+            XCTAssertEqual(try tone.notificationFile(in: folder), output)
             XCTAssertFalse(output.lastPathComponent.contains(name))
             XCTAssertEqual(try JSONDecoder().decode(AlertTone.self, from: JSONEncoder().encode(tone)), tone)
             let wav = try AVAudioFile(forReading: output)

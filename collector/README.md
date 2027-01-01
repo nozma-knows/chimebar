@@ -6,7 +6,7 @@ Send local T3 Code, Claude Code and Codex status to your approved Macs. Run this
 
 ## Install from a Mac
 
-Chimebar v1.0.0-rc.7 includes collector v0.4.3. From a signed-in Mac with existing SSH access, use **Manage Machines… → Add or Manage VM…**. The [in-app guide](../README.md#add-or-manage-a-linux-workspace) describes checks, approval, updates and removal. Managed releases live under `~/.agentpulse/releases/`. The same commands below work from the managed version directory. Use the manual path if your SSH setup requires interactive login.
+Chimebar v1.0.0-rc.8 includes collector v0.4.3. From a signed-in Mac with existing SSH access, use **Manage Machines… → Add or Manage VM…**. The [in-app guide](../README.md#add-or-manage-a-linux-workspace) describes checks, approval, updates and removal. Managed releases live under `~/.agentpulse/releases/`. The same commands below work from the managed version directory. Use the manual path if your SSH setup requires interactive login.
 
 ## Connect a Linux VM
 

@@ -411,7 +411,7 @@ struct PreferencesView: View {
                 Text(attention ? "Input requests and failures" : "When an agent finishes")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Menu {
                 ForEach([AlertTone.chime, .bloom, .system, .silent], id: \.title) { choice in
                     Button {
@@ -428,12 +428,12 @@ struct PreferencesView: View {
                 HStack(spacing: 7) {
                     Image(systemName: tone == .silent ? "speaker.slash" : "waveform")
                         .foregroundStyle(Color.pulseAccent)
-                    Text(tone.title).font(.system(size: 12, weight: .medium))
+                    Text(tone.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
                     Spacer(minLength: 2)
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 10).frame(width: 142, height: 32)
+                .padding(.horizontal, 10).frame(width: 160, height: 32)
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.1)))
                 .contentShape(Rectangle())
@@ -461,7 +461,9 @@ struct PreferencesView: View {
                 if controller.alerts && controller.bannerMode != .off {
                     Menu {
                         ForEach(AlertEvent.allCases, id: \.rawValue) { event in
-                            Button(event.title) { controller.testNotification(event) }
+                            Button(event.title + " · " + controller.tone(for: event).title) {
+                                controller.testNotification(event)
+                            }
                         }
                     } label: {
                         HStack(spacing: 7) {
