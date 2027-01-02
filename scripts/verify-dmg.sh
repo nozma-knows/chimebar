@@ -41,7 +41,9 @@ if not (resources / info["CFBundleIconFile"]).is_file():
 with zipfile.ZipFile(out / f"Chimebar-Collector-{collector['version']}.zip") as archive:
     production = info.get("AgentPulseProduction", False)
     host = "agentpulse-production" if production else "agentpulse-accounts"
-    for entry in ("agentpulse.mjs", "chimebar.mjs"):
+    if archive.read("Chimebar-Collector/hooks.mjs") != (resources / "hooks.mjs").read_bytes():
+        raise SystemExit("Mac and collector integration helpers differ")
+    for entry in ("agentpulse.mjs", "chimebar.mjs", "hooks.mjs"):
         if archive.read("Chimebar-Collector/" + entry) != base64.b64decode(files[entry]):
             raise SystemExit("Embedded and standalone collector entry points differ")
     account = archive.read("Chimebar-Collector/account.mjs")

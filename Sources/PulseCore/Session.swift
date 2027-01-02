@@ -2,6 +2,11 @@ import Foundation
 
 public enum Source: String, CaseIterable, Sendable, Codable {
     case t3 = "T3 Code", claude = "Claude Code", codex = "Codex"
+    case cursor = "Cursor", gemini = "Gemini CLI", opencode = "OpenCode", copilot = "Copilot CLI"
+
+    public static let builtIn: [Source] = [.t3, .claude, .codex]
+    public static let integrations: [Source] = [.cursor, .gemini, .opencode, .copilot]
+    public var isIntegration: Bool { Self.integrations.contains(self) }
 }
 
 public enum Phase: String, Sendable, Codable {
@@ -84,6 +89,10 @@ public struct Snapshot: Sendable {
     public var rows: [Session] = []
     public var issues: [Source: String] = [:]
     public var projects = 0
+    public var installedIntegrations: Set<Source> = []
+    public var readySources: Int {
+        Source.builtIn.filter { issues[$0] == nil }.count + installedIntegrations.count
+    }
     public var checked = Date()
     public var running: Int { rows.filter { $0.phase == .working }.count }
     public var input: Int { rows.filter { $0.phase == .input }.count }

@@ -8,6 +8,7 @@ public enum StoreSources {
         case .t3: ".t3/userdata"
         case .codex: ".codex"
         case .claude: ".claude/sessions"
+        default: HookEvent.folder
         }
     }
 

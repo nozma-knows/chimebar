@@ -1,3 +1,4 @@
+import { hookRows } from './hooks.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { join, basename, resolve } from 'node:path'
 import { accessSync, constants, existsSync, readFileSync } from 'node:fs'
@@ -284,7 +285,7 @@ export function reader(home = homedir(), root = process.env.T3CODE_HOME ? resolv
         })
       ).stdout,
     )
-  let previousRuns, native = new Set(), t3Status, t3Available, t3 = [], codex, claudeAvailable = false
+  let hooks = [], previousRuns, native = new Set(), t3Status, t3Available, t3 = [], codex, claudeAvailable = false
   const db = join(root, 'userdata', 'statev2.sqlite')
   async function readT3(now, onStarts) {
     native = new Set()
@@ -303,7 +304,7 @@ export function reader(home = homedir(), root = process.env.T3CODE_HOME ? resolv
           if (old && old.updated >= row.updated) continue
           latest.set(row.key, { ...row, t3Environment: old?.t3Environment })
         }
-        onStarts(select([...latest.values(), ...claude.values(), ...(codex ?? [])], native, now))
+        onStarts(select([...latest.values(), ...claude.values(), ...(codex ?? []), ...hooks], native, now))
       }
       let failed = 0, reason = ''
       const live = new Set(index.projects.map((p) => p.project_id))
@@ -343,6 +344,7 @@ export function reader(home = homedir(), root = process.env.T3CODE_HOME ? resolv
   }
   return async (changed, onStarts) => {
     const now = Date.now() / 1000
+    if (!changed || changed.has('hooks')) hooks = hookRows(home, now)
     if (!changed || changed.has('t3')) await readT3(now, onStarts)
     if (!changed || changed.has('claude')) {
       try {
@@ -361,8 +363,8 @@ export function reader(home = homedir(), root = process.env.T3CODE_HOME ? resolv
       try { codex = codexRows(process.env.CODEX_HOME || join(home, '.codex')) }
       catch { codex = undefined }
     }
-    const available = [t3Available, claudeAvailable && 'Claude Code', codex && 'Codex'].filter(Boolean)
-    const selected = select([...t3, ...claude.values(), ...(codex ?? [])], native, now)
+    const available = [t3Available, claudeAvailable && 'Claude Code', codex && 'Codex', ...new Set(hooks.map(r => r.source))].filter(Boolean)
+    const selected = select([...t3, ...claude.values(), ...(codex ?? []), ...hooks], native, now)
     const count = selected.filter((row) => row.source === 'T3 Code').length
     return { rows: selected, available, t3Status: t3Status + ' · ' + count + ' sessions' }
   }

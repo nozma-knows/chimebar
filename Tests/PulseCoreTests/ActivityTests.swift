@@ -13,7 +13,7 @@ final class ActivityTests: XCTestCase {
             XCTAssertFalse(StoreSources.accepts(dir.appendingPathComponent(".."), for: source))
             XCTAssertFalse(StoreSources.accepts(dir.appendingPathComponent("history"), for: source))
             for other in Source.allCases where other != source {
-                XCTAssertFalse(StoreSources.accepts(dir, for: other))
+                XCTAssertEqual(StoreSources.accepts(dir, for: other), source.isIntegration && other.isIntegration)
             }
         }
     }

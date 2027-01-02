@@ -84,7 +84,7 @@ enum CompletionBanners: Int {
             content.subtitle = row.name
             content.body = [row.displayProject, row.machine ?? "This Mac"].compactMap { $0 }.joined(separator: " · ")
         } else {
-            content.body = "A session finished. Click to continue."
+            content.body = row.source.isIntegration ? "A session finished. Click for details." : "A session finished. Click to continue."
         }
         content.sound = tone.sound
         return UNNotificationRequest(identifier: item.id, content: content, trigger: nil)

@@ -226,7 +226,7 @@ struct MachineRoutes: Equatable {
             case .claude:
                 result[id, default: MachineRoutes()].claude += 1
                 if row.link != nil { result[id]?.claudeLinks += 1 }
-            case .codex: break
+            default: break
             }
         }
         return result

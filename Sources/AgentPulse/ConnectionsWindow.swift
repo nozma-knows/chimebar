@@ -484,6 +484,24 @@ struct ConnectionsView: View {
             } else {
                 Text("No resumable Codex session ID was received.")
             }
+        } else if row.source.isIntegration {
+            if let command = ConnectionTarget.resumeCommand(for: row) {
+                Text("Run this command from the original project on " + (row.machine ?? "this Mac") + ".")
+                    .foregroundStyle(.secondary)
+                Text(command).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                Button("Copy Resume Command") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                }.buttonStyle(PulseAction(primary: true))
+            } else {
+                Text(row.phase.ongoing ? "Continue in the original session on " + (row.machine ?? "this Mac") + "."
+                     : "This session has no direct conversation link.").foregroundStyle(.secondary)
+                Text(row.key).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                Button("Copy Session ID") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(row.key, forType: .string)
+                }.buttonStyle(PulseAction())
+            }
         } else if let url = row.webLink {
             Button("Open thread in browser") { open(url) }
         } else {

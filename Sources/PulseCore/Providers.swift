@@ -112,7 +112,7 @@ public actor Monitor {
         let selected = rows.isEmpty || force ? Set(Source.allCases) : sources
         for source in selected { issues[source] = nil }
         #if APP_STORE
-        for source in selected {
+        for source in selected where !source.isIntegration {
             rows[source] = []
             if source == .t3 { nativeIDs = []; projects = 0 }
             guard let dir = StoreSources.directory(source) else {
@@ -131,6 +131,7 @@ public actor Monitor {
                     rows[source] = try index.storeSessions(file: file, environment: environment, now: now)
                 case .codex: rows[source] = try CodexReader.rows(dir: dir, now: now)
                 case .claude: rows[source] = try claude.registeredSessions(in: dir, now: now)
+                default: break
                 }
             } catch { issues[source] = "Session metadata unavailable" }
         }
@@ -149,8 +150,22 @@ public actor Monitor {
             catch { rows[.codex] = []; issues[.codex] = "Turn metadata unavailable" }
         }
         #endif
+        if !selected.isDisjoint(with: Source.integrations) {
+            #if APP_STORE
+            let directory = StoreSources.directory(.cursor)
+            #else
+            let directory: URL? = Local.home.appendingPathComponent(HookEvent.folder)
+            #endif
+            let events = directory.map { HookEvent.read($0, now: now) } ?? []
+            for source in Source.integrations { rows[source] = events.filter { $0.source == source } }
+        }
         var result = activity.merge(rows.values.flatMap { $0 }, nativeIDs: nativeIDs, issues: issues, now: now)
         result.0.projects = projects
+        #if APP_STORE
+        result.0.installedIntegrations = Set(result.0.rows.map(\.source).filter(\.isIntegration))
+        #else
+        result.0.installedIntegrations = IntegrationSetup.installed
+        #endif
         return result
     }
 }

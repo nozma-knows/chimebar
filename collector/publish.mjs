@@ -20,6 +20,7 @@ export function report({ available, rows, t3Status }) {
 export function sessionEvents(home = homedir(), root = process.env.T3CODE_HOME || join(home, '.t3'),
                               codex = process.env.CODEX_HOME || join(home, '.codex')) {
   const providers = [
+    ['hooks', join(home, '.local/share/chimebar/events'), /\.json$/],
     ['t3', join(root, 'userdata'), /^(statev2\.sqlite(-wal)?|server-runtime\.json)$/],
     ['codex', codex, /^(state_5|thread_history_1)\.sqlite(-wal)?$/],
     ['claude', join(home, '.claude', 'sessions'), /\.json$/],

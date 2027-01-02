@@ -4,11 +4,33 @@ The former `agentpulse.mjs` command remains supported. The collector keeps its o
 
 Send local T3 Code, Claude Code and Codex status to your approved Macs. Run this as the same ordinary user as your agents, with Node.js 22.23.3 (22.x) or Node.js 24 or later. The release ZIP includes its WebSocket dependency. From a source checkout, first run `npm ci --omit=dev --ignore-scripts` in this directory.
 
-Version 0.4.4 watches T3 and Codex database changes and Claude session registrations. When the local index identifies a fresh top-level T3 run, the collector can send it while the CLI confirms the link. Filesystems without watch support still get a full check every six seconds while busy or twelve seconds when idle.
+Version 0.5.0 watches T3 and Codex database changes and Claude session registrations. When the local index identifies a fresh top-level T3 run, the collector can send it while the CLI confirms the link. Filesystems without watch support still get a full check every six seconds while busy or twelve seconds when idle.
+
+## Optional agents in v0.5.0
+
+Install a hook on the machine that actually runs the agent. From the collector directory, choose one of `cursor`, `gemini`, `opencode` or `copilot`. Use the default per-user config locations on macOS or Linux. For example, to connect Gemini CLI, restart it after running these commands.
+
+```sh
+node hooks.mjs install gemini
+node hooks.mjs status
+```
+
+Start a new task and run `node chimebar.mjs check` on Linux. With sync enabled, use a v1.1 or newer Mac to see these sessions. Earlier Macs still receive the original three sources. To disconnect, run `node hooks.mjs remove gemini` and restart Gemini CLI. Removing the collector or closing Chimebar doesn't remove hooks. You can also run the same removal command using `node ~/.local/share/chimebar/hooks.mjs remove gemini`.
+
+| Integration | Default configuration | Observed events |
+| --- | --- | --- |
+| [Cursor](https://cursor.com/docs/agent/hooks) | `~/.cursor/hooks.json` | Prompt submitted and stop with completed, error or aborted status |
+| [Gemini CLI](https://geminicli.com/docs/hooks/reference/) | `~/.gemini/settings.json` | Turn start and finish, tool permission requests, tool return and session end |
+| [OpenCode](https://opencode.ai/docs/plugins/) | `~/.config/opencode/plugins/chimebar.js` | Busy, idle, errors, questions and permission requests |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/hooks-reference) | `~/.copilot/hooks/chimebar.json` | Prompt submitted, agent stop and session end |
+
+Hooks are optional. The installer merges supported JSON and leaves unrelated settings in place. It refuses malformed JSON, symlinked config files and conflicting plugins. JSON formatting may change. Custom config roots and tools with hooks disabled are unsupported. Reconnect if you move Node. A running process can cache hooks until it restarts.
+
+Some tools include prompts, responses and tool input in hook payloads. The helper processes these in memory, never logs them and only writes session identifiers, project basename, source, phase and timing. It never approves actions or sends network requests. While installed it can write even if Chimebar is closed. Each session has one private status file under `~/.local/share/chimebar/events`. The helper prunes files older than six hours when a new session appears. Finished rows disappear after 15 minutes and active rows expire after six hours without events. Interrupted processes and missing events can leave status incomplete. Only approved sync peers receive these summaries, through the normal encrypted channel.
 
 ## Install from a Mac
 
-Chimebar v1.0.0 includes collector v0.4.4. From a signed-in Mac with existing SSH access, use **Manage Machines… → Add or Manage VM…**. The [in-app guide](../README.md#add-or-manage-a-linux-workspace) describes checks, approval, updates and removal. Managed releases live under `~/.agentpulse/releases/`. The same commands below work from the managed version directory. Use the manual path if your SSH setup requires interactive login.
+Chimebar v1.1.0 includes collector v0.5.0. From a signed-in Mac with existing SSH access, use **Manage Machines… → Add or Manage VM…**. The [in-app guide](../README.md#add-or-manage-a-linux-workspace) describes checks, approval, updates and removal. Managed releases live under `~/.agentpulse/releases/`. The same commands below work from the managed version directory. Use the manual path if your SSH setup requires interactive login.
 
 ## Connect a Linux VM
 

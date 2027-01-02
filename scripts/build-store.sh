@@ -21,7 +21,9 @@ install -m 644 Resources/Sounds/*.wav "$app/Contents/Resources/"
 info="$app/Contents/Info.plist"
 cp Resources/Info.plist "$info"
 plutil -replace CFBundleIdentifier -string "$bundle" "$info"
-plutil -remove AgentPulsePrerelease "$info"
+if plutil -extract AgentPulsePrerelease raw "$info" >/dev/null 2>&1; then
+    plutil -remove AgentPulsePrerelease "$info"
+fi
 plutil -insert AgentPulseProduction -bool YES "$info"
 plutil -insert LSApplicationCategoryType -string public.app-category.developer-tools "$info"
 plutil -insert NSHumanReadableCopyright -string "Copyright © 2027 Chimebar" "$info"

@@ -78,6 +78,21 @@ public enum ConnectionTarget {
         validHost(host) ? URL(string: "vnc://" + host) : nil
     }
 
+    // Only offer a new CLI invocation after the originating turn has ended.
+    // The user chooses the original working directory on the host.
+    public static func resumeCommand(for row: Session) -> String? {
+        guard !row.phase.ongoing else { return nil }
+        switch row.source {
+        case .gemini, .copilot:
+            guard row.key.utf8.count == 36, UUID(uuidString: row.key) != nil else { return nil }
+            return (row.source == .gemini ? "gemini --resume " : "copilot --resume=") + row.key
+        case .opencode:
+            guard row.key.wholeMatch(of: #/ses_[a-zA-Z0-9]{1,128}/#) != nil else { return nil }
+            return "opencode --session " + row.key
+        default: return nil
+        }
+    }
+
     public static func codexCommand(thread: String, ssh: String?, daemon: Bool) -> String? {
         guard thread.utf8.count == 36, let id = UUID(uuidString: thread) else { return nil }
         let command = "codex " + (daemon ? "--remote unix:// " : "") + "resume " + id.uuidString.lowercased()

@@ -1,8 +1,8 @@
 # Chimebar
 
-Keep an eye on T3 Code, Claude Code and Codex from the macOS menu bar. See which sessions are working, which need a reply and which just finished. Click a session to reopen it or see the available ways to continue.
+Monitor T3 Code, Claude Code and Codex from your Mac menu bar. Connect Gemini CLI, OpenCode, Copilot CLI and Cursor (preview) in Settings. See which sessions are working, which need a reply and which just finished. Click a session to reopen it or see the available ways to continue.
 
-**[Download Chimebar for Mac](https://github.com/Milbo-LLC/chimebar/releases/download/v1.0.0/Chimebar-1.0.0.dmg)** · [All releases](https://github.com/Milbo-LLC/chimebar/releases) · [Setup guide](https://chimebar.com/setup.html)
+**[Download Chimebar for Mac](https://github.com/Milbo-LLC/chimebar/releases/download/v1.1.0/Chimebar-1.1.0.dmg)** · [All releases](https://github.com/Milbo-LLC/chimebar/releases) · [Setup guide](https://chimebar.com/setup.html)
 
 Open the signed and notarized disk image, drag Chimebar into Applications and open it from there. Look for the three bars in the menu bar. Requires macOS 14 or later on Apple silicon or Intel.
 
@@ -28,6 +28,14 @@ This produces a locally signed universal app. Quit any existing copy before repl
 3. Click the menu bar logo to see the dashboard. Right-click for settings. Use **Display** to stack groups such as machine, project and status. The checkmark counts completed sessions over the last 15 minutes.
 4. Click a session to return to it. Support varies by provider. A remote link still requires access to the original workspace.
 
+## More agents in v1.1
+
+In the packaged Direct app, go to **Settings → Sources → More agents**. Click **Connect** beside Cursor, Gemini CLI, OpenCode or GitHub Copilot CLI. Restart the agent and submit a new task. **Disconnect** removes Chimebar’s hook. This requires Node.js 22 or later in a standard Homebrew, macOS installer or `~/.local/bin` location.
+
+Hooks record status, IDs, project names and timing. Incoming events can contain messages, which the helper discards. An installed hook continues recording locally when the app is closed. Review [event coverage, privacy, VM setup and removal](collector/README.md#optional-agents-in-v050). On paired machines, install the hook where the agent runs and update the viewing Mac to v1.1.
+
+Click **Resume…** on a finished Gemini, Copilot or OpenCode session to review and copy a command for the original project on the originating machine. Chimebar never runs it automatically. Cursor and active sessions show details and a copyable ID.
+
 ## Mac App Store edition
 
 The sandboxed edition uses a separate app identity, settings and login. It never launches a command-line agent. Choose each provider’s folder in Settings and grant read-only access. Use Shift–Command–G in the picker for a hidden folder.
@@ -37,6 +45,9 @@ The sandboxed edition uses a separate app identity, settings and login. It never
 | T3 Code | `~/.t3/userdata` | Local project, thread and run state |
 | Codex | `~/.codex` | Turn metadata |
 | Claude Code | `~/.claude/sessions` | Session registrations with an explicit status |
+| Optional agents | `~/.local/share/chimebar/events` | Shared folder for status files from separately installed hooks |
+
+For optional agents in the sandboxed edition, [install the helper separately](collector/README.md#optional-agents-in-v050), then use **Sources → More agents → Choose Events Folder**. Disconnecting the folder ends read access. Use the helper to remove the hooks.
 
 Disconnect a source to forget the grant. Run one edition at a time to avoid duplicate notifications. Terminal actions are copy-only, the VM installer is omitted and updates come through Apple. The Store edition uses StoreKit for subscriptions. Both editions can monitor local sessions without signing in.
 
@@ -58,7 +69,7 @@ Click the dashboard gear to open **Settings → Notifications**. Both alerts sta
 
 Press the play button to hear a sound locally, even when the alert is off. **Choose Audio File…** accepts a mono or stereo WAV or AIFF shorter than 30 seconds. Chimebar saves a PCM copy in this Mac’s `~/Library/Sounds` until you change the tone. The original stays untouched. Sound choices and files stay on this Mac.
 
-Click an input, failure or completion notification to open its thread, just like clicking the session in the dashboard. Sessions without a direct link open their connection options. Chimebar keeps up to 128 one-way thread fingerprints locally for up to 24 hours so a click can find the same session after a restart. The session still needs to be available. Test notifications open notification settings.
+Click an input, failure or completion notification to open its thread, just like clicking the session in the dashboard. Sessions without a direct link show available details or connection options. Chimebar keeps up to 128 one-way thread fingerprints locally for up to 24 hours so a click can find the same session after a restart. The session still needs to be available. Test notifications open notification settings.
 
 **Private** hides session, machine and project names. **Detailed** includes them. Selecting the style changes the example and future completion banners. The first time you enable an alert, choose **Allow** in the macOS prompt. If notifications are blocked, enabling an alert opens Chimebar’s system settings. You can also click **Open Settings**. Turn on **Allow Notifications** under **Notifications → Chimebar** and return to the app. Your selections are saved. Use **Send test** to check delivery with the selected sound for each enabled alert. Chimebar copies each built-in chime to `~/Library/Sounds` on first use so macOS can play it. If alerts stay silent, check sounds and Focus. To hear only requests and failures, leave completion banners off or disable their sound. Click **Dashboard** in the sidebar to return.
 

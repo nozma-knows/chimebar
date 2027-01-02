@@ -25,7 +25,8 @@ public final class SessionWatcher {
         for (folder, source, names) in [
             (".t3/userdata", Source.t3, ["statev2.sqlite"]),
             (".codex", .codex, ["state_5.sqlite", "thread_history_1.sqlite"]),
-            (".claude/sessions", .claude, [])
+            (".claude/sessions", .claude, []),
+            (HookEvent.folder, .cursor, [])
         ] {
             #if APP_STORE
             guard let dir = StoreSources.directory(source) else { continue }
@@ -61,7 +62,7 @@ public final class SessionWatcher {
                 guard let self, let current = self.watches[path], current.handle == UInt(fd) else { return }
                 if !current.data.isDisjoint(with: [.delete, .rename, .revoke]) {
                     self.watches.removeValue(forKey: path)?.cancel()
-                } else if source != .claude && !path.hasSuffix(".sqlite") && !path.hasSuffix("-wal") {
+                } else if source != .claude && !source.isIntegration && !path.hasSuffix(".sqlite") && !path.hasSuffix("-wal") {
                     // Directory activity is only relevant when a watched DB or
                     // WAL appears. Ignore unrelated files, including SQLite -shm.
                     let count = self.watches.count

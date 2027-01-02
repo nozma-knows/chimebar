@@ -71,6 +71,9 @@ struct DeviceUpdate: Codable {
     let name: String
     let time: Date
     let rows: [WireRow]
+    // Keep unknown source values out of the v1.0 clients' required array.
+    var extraRows: [WireRow]? = nil
+    var allRows: [WireRow] { rows + (extraRows ?? []) }
     var bookmarks: [Conversation]? = nil
     var address: LocalAddress? = nil
 
@@ -97,9 +100,9 @@ struct Peers {
         guard update.version == 1, update.device != local,
               abs(update.time.timeIntervalSince(now)) < 90,
               update.time > (entries[update.device]?.time ?? .distantPast),
-              update.rows.count <= 100, !update.name.isEmpty, update.name.count <= 64,
+              update.allRows.count <= 100, !update.name.isEmpty, update.name.count <= 64,
               (update.bookmarks ?? []).count <= 16,
-              update.rows.allSatisfy({ row in
+              update.allRows.allSatisfy({ row in
                   !row.key.isEmpty && row.key.count <= 1024 && row.name.count <= 180 &&
                   row.project.count <= 100 && row.updated <= now + 90 &&
                   (row.started.map { $0.timeIntervalSince1970 >= 0 && $0 <= now + 90 } ?? true)
@@ -114,7 +117,7 @@ struct Peers {
         var result = local
         var seen = Set<String>()
         for peer in entries.values {
-            for row in peer.rows {
+            for row in peer.allRows {
                 guard row.phase.ongoing || now.timeIntervalSince(row.updated) <= Activity.recent else { continue }
                 let session = row.session(on: peer)
                 if seen.insert(session.id).inserted { result.rows.append(session) }
@@ -216,8 +219,8 @@ public final class DeviceSync {
                             guard peers.accept(update, local: id, now: Date()) else { continue }
                             onChange?()
                             if let previous, update.time.timeIntervalSince(previous.time) < 150 {
-                                for row in update.rows where [.input, .completed, .failed].contains(row.phase) {
-                                    let old = previous.rows.first { $0.source == row.source && $0.key == row.key }
+                                for row in update.allRows where [.input, .completed, .failed].contains(row.phase) {
+                                    let old = previous.allRows.first { $0.source == row.source && $0.key == row.key }
                                     let newFinish = row.phase == .completed && old?.phase == .completed &&
                                         row.updated > previous.time && row.updated > (old?.updated ?? .distantPast)
                                     if newFinish || (old?.phase != row.phase && (row.phase == .input || old?.phase.ongoing == true)) {
@@ -276,7 +279,9 @@ public final class DeviceSync {
     public func combined(_ local: Snapshot) -> Snapshot { peers.merge(local, now: Date()) }
 
     private func send(_ ws: URLSessionWebSocketTask) async throws {
-        let update = DeviceUpdate(version: 1, device: id, name: name, time: Date(), rows: rows,
+        let extra = rows.filter { $0.source.isIntegration }
+        let update = DeviceUpdate(version: 1, device: id, name: name, time: Date(),
+                                  rows: rows.filter { !$0.source.isIntegration }, extraRows: extra.isEmpty ? nil : extra,
                                   bookmarks: bookmarks.isEmpty ? nil : bookmarks, address: address)
         try await ws.send(.data(update.seal(config.key)))
         lastSent = update.time

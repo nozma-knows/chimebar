@@ -1,3 +1,4 @@
+import { isHook } from './hooks.mjs'
 import {
   createHash,
   randomBytes,
@@ -120,10 +121,14 @@ export function remove(config) {
   return api(config).post('remove', { id: hash(config.token).toString('base64url') })
 }
 
-export function seal(config, rows) {
+export function seal(config, sessions) {
+  // Earlier clients reject unknown enum values in rows. They ignore extraRows.
+  const rows = sessions.filter(row => !isHook(row))
+  const extraRows = sessions.filter(isHook)
   const nonce = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', Buffer.from(config.key, 'base64'), nonce)
   const record = { version: 1, device: config.device, name: config.name, time: Date.now() / 1000, rows }
+  if (extraRows.length) record.extraRows = extraRows
   const payload = Buffer.from(JSON.stringify(record))
   if (payload.length > 131072 - 28) throw Error('Snapshot too large')
   return Buffer.concat([nonce, cipher.update(payload), cipher.final(), cipher.getAuthTag()])

@@ -57,6 +57,10 @@ struct Badge: View {
         case .t3: return Color(red: 0.77, green: 0.69, blue: 1)
         case .claude: return Color(red: 1, green: 0.64, blue: 0.43)
         case .codex: return Color(red: 0.5, green: 0.79, blue: 1)
+        case .cursor: return .white
+        case .gemini: return .cyan
+        case .opencode: return .mintPulse
+        case .copilot: return .purple
         }
     }
     var body: some View {
@@ -72,6 +76,10 @@ struct Badge: View {
                 Image(systemName: "sun.max.fill").font(.system(size: 18))
             case .codex:
                 Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 14, weight: .semibold))
+            case .cursor: Image(systemName: "cursorarrow")
+            case .gemini: Image(systemName: "sparkle")
+            case .opencode: Image(systemName: "terminal")
+            case .copilot: Image(systemName: "eyeglasses")
             }
         }.foregroundStyle(tint).frame(width: 34, height: 34).accessibilityHidden(true)
     }
@@ -377,11 +385,11 @@ struct Dashboard: View {
         VStack(spacing: 8) {
             Image(systemName: snapshot.issues.isEmpty ? "moon.zzz" : "antenna.radiowaves.left.and.right.slash")
                 .foregroundStyle(snapshot.issues.isEmpty ? Color.mintPulse : Color.amberPulse).font(.system(size: 21))
-            Text(model.loading ? "Checking sessions…" : snapshot.issues.count == Source.allCases.count ? "No agents connected" : "No recent activity")
+            Text(model.loading ? "Checking sessions…" : snapshot.readySources == 0 ? "No agents connected" : "No recent activity")
                 .font(.system(size: 14, weight: .medium))
             if !model.loading {
-                Text(snapshot.issues.count == Source.allCases.count
-                     ? "Start a task in T3 Code, Claude Code or Codex."
+                Text(snapshot.readySources == 0
+                     ? "Check your sources or connect an agent in Settings."
                      : model.menuOnly ? "Start a task and look for the count in your menu bar." : "The pill appears when an agent starts work.")
                     .font(.system(size: 12)).foregroundStyle(Color.soft)
                 if !model.demo {
@@ -453,7 +461,7 @@ struct Dashboard: View {
             return "\(issue.rawValue) · \(snapshot.issues[issue]!)"
         }
         if let summary = model.syncSummary { return summary }
-        return "3 sources connected  ·  \(snapshot.projects) T3 project\(snapshot.projects == 1 ? "" : "s")"
+        return "Local monitoring active  ·  \(snapshot.projects) T3 project\(snapshot.projects == 1 ? "" : "s")"
     }
 }
 

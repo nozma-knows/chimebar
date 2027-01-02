@@ -296,3 +296,125 @@ if (process.platform !== 'win32') {
     rmSync(home, { recursive: true, force: true })
   }
 }
+
+// Exercise the actual generated commands, including quoting and a separate
+// OpenCode plugin module. Never consult the user's real agent settings.
+{
+  const { configure, hookRows } = await import('./hooks.mjs')
+  const { readFileSync, existsSync, readdirSync, symlinkSync } = await import('node:fs')
+  const { execFileSync } = await import('node:child_process')
+  const { pathToFileURL } = await import('node:url')
+  const home = mkdtempSync(join(tmpdir(), "Chimebar's hooks "))
+  const file = part => join(home, part)
+  const json = part => JSON.parse(readFileSync(file(part), 'utf8'))
+  const session = id => hookRows(home).find(row => row.key === id)
+  const command = (cmd, payload) => {
+    const response = execFileSync('/bin/sh', ['-c', cmd], {
+      env: { HOME: home, PATH: process.env.PATH }, cwd: home, input: JSON.stringify(payload), encoding: 'utf8',
+    })
+    const submitted = cmd.endsWith(' record cursor beforeSubmitPrompt')
+    assert.deepEqual(JSON.parse(response), submitted ? { continue: true } : {})
+  }
+  try {
+    const user = { theme: 'dark', hooks: { BeforeAgent: [{ hooks: [{ type: 'command', command: 'other' }] }] } }
+    mkdirSync(file('.gemini'))
+    writeFileSync(file('.gemini/settings.json'), JSON.stringify(user))
+    const paths = ['.cursor/hooks.json', '.gemini/settings.json', '.copilot/hooks/chimebar.json', '.config/opencode/plugins/chimebar.js']
+    for (const provider of ['cursor','gemini','copilot','opencode']) {
+      assert.equal(configure(provider, 'status', home), false)
+      configure(provider, 'install', home)
+      configure(provider, 'install', home)
+      assert.equal(configure(provider, 'status', home), true)
+    }
+    const cursor = json(paths[0]).hooks
+    const gemini = json(paths[1]).hooks
+    const copilot = json(paths[2]).hooks
+    assert.equal(cursor.stop.length, 1)
+    assert.equal(gemini.BeforeAgent.length, 2)
+    const payload = { cwd: '/private/Example', prompt: 'discard', prompt_response: 'discard', tool_input: 'discard' }
+    const c = { ...payload, conversation_id: 'cursor1', generation_id: 'a', workspace_roots: ['/private/Example'] }
+    command(cursor.beforeSubmitPrompt[0].command, { prompt: 'discard' })
+    assert.equal(hookRows(home).length, 0)
+    command(cursor.beforeSubmitPrompt[0].command, c)
+    assert.equal(session('cursor1').phase, 'Running')
+    command(cursor.stop[0].command, { ...c, status: 'error' })
+    assert.equal(session('cursor1').phase, 'Failed')
+    command(cursor.beforeSubmitPrompt[0].command, { ...c, generation_id: 'b' })
+    command(cursor.stop[0].command, { ...c, status: 'completed' })
+    assert.equal(session('cursor1').phase, 'Running')
+    command(cursor.stop[0].command, { ...c, generation_id: 'b', status: 'aborted' })
+    assert.equal(session('cursor1').phase, 'Stopped')
+    const g = { ...payload, session_id: 'gem1' }
+    command(gemini.BeforeAgent[1].hooks[0].command, g)
+    command(gemini.Notification[0].hooks[0].command, { ...g, notification_type: 'ToolPermission' })
+    assert.equal(session('gem1').phase, 'Needs input')
+    const start = session('gem1').started
+    command(gemini.AfterTool[0].hooks[0].command, g)
+    assert.equal(session('gem1').phase, 'Running')
+    command(gemini.AfterAgent[0].hooks[0].command, g)
+    command(gemini.SessionEnd[0].hooks[0].command, g)
+    assert.equal(session('gem1').phase, 'Completed')
+    assert.equal(session('gem1').started, start)
+    const cp = { ...payload, sessionId: 'cop1' }
+    command(copilot.userPromptSubmitted[0].bash, cp)
+    assert.equal(session('cop1').phase, 'Running')
+    command(copilot.agentStop[0].bash, cp)
+    assert.equal(session('cop1').phase, 'Completed')
+    const { Chimebar } = await import(pathToFileURL(file(paths[3])))
+    const plugin = await Chimebar({ directory: '/private/Example' })
+    const emit = (type, properties = {}) => plugin.event({ event: { type, properties: { sessionID: 'open1', ...properties } } })
+    // Run the generated plugin in the isolated home, not the test runner's.
+    const prevHome = process.env.HOME
+    try {
+      process.env.HOME = home
+      await emit('session.created', { info: { id: 'sub', parentID: 'open1' } })
+      await emit('session.status', { sessionID: 'sub', status: { type: 'busy' } })
+      assert.equal(session('sub'), undefined)
+      await emit('session.status', { status: { type: 'busy' } })
+      await emit('permission.asked')
+      assert.equal(session('open1').phase, 'Needs input')
+      await emit('permission.replied')
+      assert.equal(session('open1').phase, 'Running')
+      await emit('session.error', { error: { message: 'discard' } })
+      await emit('session.idle')
+      assert.equal(session('open1').phase, 'Failed')
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME
+      else process.env.HOME = prevHome
+    }
+    const rows = (await reader(home)(new Set(['hooks']))).rows
+    assert.equal(rows.length, 4)
+    assert.equal(hookRows(home, Date.now()/1000 + 901).length, 0)
+    assert.ok(rows.every(r => r.project === 'Example'))
+    for (const name of readdirSync(file('.local/share/chimebar/events'))) {
+      assert.doesNotMatch(readFileSync(file('.local/share/chimebar/events/' + name), 'utf8'), /private|discard|prompt|tool_input/)
+    }
+    const raw = seal({ key: key.toString('base64'), device: randomUUID(), name:'VM' }, [row, ...rows])
+    const decoder = createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12))
+    decoder.setAuthTag(raw.subarray(-16))
+    const update = JSON.parse(Buffer.concat([decoder.update(raw.subarray(12, -16)), decoder.final()]))
+    assert.equal(update.rows.length, 1)
+    assert.deepEqual(update.extraRows, rows)
+    assert.doesNotMatch(JSON.stringify(update.extraRows), /private|discard|prompt|tool_input/)
+    for (const provider of ['gemini','cursor','opencode','copilot']) {
+      configure(provider, 'remove', home)
+      configure(provider, 'remove', home)
+      assert.equal(configure(provider, 'status', home), false)
+    }
+    command(gemini.BeforeAgent[1].hooks[0].command, g)
+    assert.deepEqual(hookRows(home), [])
+    assert.deepEqual(json(paths[1]), user)
+    assert.equal(existsSync(file(paths[0])), false)
+    assert.equal(existsSync(file(paths[2])), false)
+    assert.equal(existsSync(file(paths[3])), false)
+    writeFileSync(file(paths[0]), 'invalid')
+    assert.throws(() => configure('cursor', 'install', home))
+    assert.equal(readFileSync(file(paths[0]), 'utf8'), 'invalid')
+    symlinkSync(file(paths[0]), file(paths[2]))
+    assert.throws(() => configure('copilot','install',home))
+    writeFileSync(file(paths[3]), 'unrelated plugin')
+    assert.throws(() => configure('opencode','install',home))
+    assert.equal(readFileSync(file(paths[3]), 'utf8'), 'unrelated plugin')
+  } finally { rmSync(home, { recursive: true, force: true }) }
+  console.log('PASS: four opt-in integrations, privacy, lifecycle, removal and legacy sync')
+}

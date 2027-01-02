@@ -4,7 +4,7 @@ import PulseCore
 /// Describes the next click. A valid route doesn't prove provider sign-in or reachability.
 enum SessionAction: Equatable {
     case codexDesktop(URL)
-    case thread, browser, linkClaude, claudePicker, configureSSH, terminal, options
+    case thread, browser, linkClaude, claudePicker, configureSSH, terminal, options, resume, details
 
     var isDirect: Bool {
         switch self {
@@ -21,6 +21,8 @@ enum SessionAction: Equatable {
         case .claudePicker: "Sessions"
         case .configureSSH: "Set up SSH"
         case .terminal: "Terminal"
+        case .resume: "Resume…"
+        case .details: "Details"
         case .options: "Options"
         }
     }
@@ -32,6 +34,8 @@ enum SessionAction: Equatable {
         case .claudePicker: "list.bullet"
         case .configureSSH: "slider.horizontal.3"
         case .terminal: "terminal"
+        case .resume: "terminal"
+        case .details: "info.circle"
         case .options: "ellipsis.circle"
         }
     }
@@ -45,6 +49,8 @@ enum SessionAction: Equatable {
         case .claudePicker: "Choose a Claude Code session. Only a process ID is available."
         case .configureSSH: "Save an SSH destination for this machine to prepare a Codex resume command"
         case .terminal: "Review the Codex command before opening Terminal"
+        case .resume: "Review a resume command for the original project"
+        case .details: "Show session details and copy the session ID"
         case .options: "No direct thread link. View connection options."
         }
     }
@@ -71,6 +77,7 @@ extension SavedConnections {
                 return .codexDesktop(url)
             }
             return .terminal
+        default: return ConnectionTarget.resumeCommand(for: row) == nil ? .details : .resume
         }
     }
 

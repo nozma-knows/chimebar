@@ -72,7 +72,7 @@ enum SetupStatus: Equatable {
     case checking, missing, ready(Int), active
 
     init(snapshot: Snapshot, loading: Bool) {
-        let count = Source.allCases.filter { snapshot.issues[$0] == nil }.count
+        let count = snapshot.readySources
         if loading { self = .checking }
         else if !snapshot.rows.isEmpty { self = .active }
         else if count == 0 { self = .missing }
@@ -119,6 +119,7 @@ struct SourceHealth {
             case .t3: return issue + ". Open T3 Code on this Mac and check again."
             case .claude: return "Open Claude Code in Terminal and start a task."
             case .codex: return "Open Codex and start a task on this Mac."
+            default: return issue
             }
             #endif
         }
@@ -126,6 +127,7 @@ struct SourceHealth {
         case .t3: return projects == 1 ? "Watching 1 local project" : "Watching \(projects) local projects"
         case .claude: return "Watching Claude Code sessions"
         case .codex: return "Reading local turn metadata"
+        default: return "Watching local events"
         }
     }
 }
@@ -134,6 +136,7 @@ struct PreferencesView: View {
     @ObservedObject var controller: Controller
     @ObservedObject var navigation: PreferencesWindow
     @State private var showUpdates = false
+    @State private var moreAgents = false
     @State private var showCollector = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -175,7 +178,7 @@ struct PreferencesView: View {
                 VStack(spacing: 8) {
                     Text("Your agents, at a glance").font(.system(size: 26, weight: .semibold)).tracking(-0.8)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Track T3 Code, Claude Code and Codex from your menu bar.\nLocal monitoring is free. No sign-in required.")
+                    Text("Track coding agents across your Mac and Linux workspaces.\nLocal monitoring is free. No sign-in required.")
                         .multilineTextAlignment(.center).foregroundStyle(.secondary).font(.system(size: 14))
                         .lineSpacing(2)
                 }
@@ -259,9 +262,42 @@ struct PreferencesView: View {
     }
 
     private var sourcePane: some View {
-        VStack(spacing: 14) {
-            SetupHeading("Your agents on this Mac", "Chimebar checks local activity without reading chat messages.")
-            sources
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 24) {
+                sourceTab("Built-in", icon: "desktopcomputer", more: false)
+                sourceTab("More agents", icon: "puzzlepiece.extension", more: true)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+                .background(alignment: .bottom) { Divider() }
+            ScrollView {
+                if moreAgents {
+                    IntegrationSettings(controller: controller).padding(.trailing, 4)
+                } else {
+                    VStack(alignment: .leading, spacing: 14) {
+                        SetupHeading("Your agents on this Mac", "Chimebar tracks session status without saving messages.")
+                        sources
+                    }.padding(.trailing, 4)
+                }
+            }
+        }
+    }
+
+    private func sourceTab(_ title: String, icon: String, more: Bool) -> some View {
+        let active = moreAgents == more
+        return Button { moreAgents = more } label: {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(active ? Color.pulseAccent : .secondary)
+                .padding(.horizontal, 3).padding(.bottom, 11).padding(.top, 3)
+                .contentShape(Rectangle())
+                .overlay(alignment: .bottom) {
+                    Capsule().fill(active ? Color.pulseAccent : .clear).frame(height: 2)
+                }
+        }
+        .buttonStyle(.plain).clickable()
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .onMoveCommand { direction in
+            if direction == .right { moreAgents = true }
+            if direction == .left { moreAgents = false }
         }
     }
 
@@ -316,9 +352,9 @@ struct PreferencesView: View {
     private var sources: some View {
         VStack(spacing: 14) {
             SettingsGroup {
-                ForEach(Source.allCases, id: \.self) { source in
+                ForEach(Source.builtIn, id: \.self) { source in
                     let health = SourceHealth(source, snapshot: controller.snapshot, loading: controller.loading)
-                    if source != Source.allCases.first { Divider() }
+                    if source != Source.builtIn.first { Divider() }
                     HStack(spacing: 12) {
                         Badge(source: source).background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 3) {

@@ -422,7 +422,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             panel.showsHiddenFiles = true
             panel.prompt = "Allow Access"
             let path = "~/" + StoreSources.folder(source)
-            panel.message = "Choose " + path + " to read " + source.rawValue + " activity. Press ⇧⌘G to enter this path."
+            panel.message = "Choose " + path + " to read " + (source.isIntegration ? "integration" : source.rawValue) + " activity. Press ⇧⌘G to enter this path."
             guard panel.runModal() == .OK, let url = panel.url else { return }
             do { try StoreSources.authorize(url, for: source) }
             catch {
@@ -1092,7 +1092,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func copyID(_ row: Session) {
-        let pid = row.key.hasPrefix("pid-")
+        let pid = row.source == .claude && row.key.hasPrefix("pid-")
         copyText(pid ? String(row.key.dropFirst(4)) : row.key, message: pid ? "Process ID copied" : "Session ID copied")
     }
 
@@ -1160,7 +1160,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         menu.addItem(.separator())
         if demo { add("Demo · Example data only") }
         else {
-            for source in Source.allCases {
+            for source in Source.allCases where !source.isIntegration || snapshot.installedIntegrations.contains(source) {
                 let info = snapshot.issues[source] ?? (source == .t3 ? "\(snapshot.projects) projects" : "Connected")
                 add("\(source.rawValue)   ·   \(info)")
             }

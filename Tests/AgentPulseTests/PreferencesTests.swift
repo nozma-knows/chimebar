@@ -131,6 +131,18 @@ final class PreferencesTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testOptionalAgentsFitSettings() throws {
+        _ = NSApplication.shared
+        let view = NSHostingView(rootView: IntegrationSettings(controller: Controller())
+            .padding(22).frame(width: 553).background(.background))
+        XCTAssertEqual(view.fittingSize.width, 553)
+        XCTAssertLessThan(view.fittingSize.height, 428)
+        view.setFrameSize(view.fittingSize)
+        view.layoutSubtreeIfNeeded()
+        try capture(view, name: "More-agents")
+    }
+
     func testPriceAndCheckoutAgree() {
         XCTAssertEqual(ProInterval.annual.action, .year)
         XCTAssertEqual(ProInterval.annual.equivalent, "$3.33")
