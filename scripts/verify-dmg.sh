@@ -14,10 +14,12 @@ hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg" >/dev/null
 [[ "$(readlink "$mount/Applications")" == /Applications ]]
 [[ -f "$mount/.DS_Store" && -f "$mount/.background.tiff" ]]
 # Check the packaged Finder view, including the space taken by the title bar.
-".build/dmg-tools/bin/python" - "$mount" <<'PY'
-import re, subprocess, sys
+".build/dmg-tools/bin/python" - "$mount" "$version" <<'PY'
+import plistlib, re, subprocess, sys
 from pathlib import Path
 from ds_store import DSStore
+from mac_alias import (Alias, kBookmarkCNIDPath, kBookmarkPath, kBookmarkVolumeName,
+                       kBookmarkVolumePath, kBookmarkVolumeURL, kBookmarkVolumeUUID)
 
 root = Path(sys.argv[1])
 with DSStore.open(str(root / ".DS_Store"), "r") as store:
@@ -26,6 +28,24 @@ with DSStore.open(str(root / ".DS_Store"), "r") as store:
     left = store["Chimebar.app"]["Iloc"]
     right = store["Applications"]["Iloc"]
     icons = store["."]["icvp"]
+    bookmark = store["."]["pBBk"]
+# Finder uses both a legacy alias and a file bookmark. A TIFF can exist
+# on the disk even if these point to another copy mounted during the build.
+alias = Alias.from_bytes(icons["backgroundImageAlias"])
+info = plistlib.loads(subprocess.check_output(["diskutil", "info", "-plist", str(root)]))
+name = info["VolumeName"]
+volume = Path("/Volumes") / name
+art = root / ".background.tiff"
+if (icons["backgroundType"] != 2 or alias.volume.name != name
+        or alias.volume.posix_path != str(volume) or alias.target.folder_name != name
+        or alias.target.filename != art.name or alias.target.cnid != art.stat().st_ino
+        or bookmark[kBookmarkVolumeName] != name or bookmark[kBookmarkVolumePath] != str(volume)
+        or bookmark[kBookmarkVolumeURL].absolute != volume.as_uri()
+        or bookmark[kBookmarkVolumeUUID].upper() != info["VolumeUUID"].upper()
+        or bookmark[kBookmarkPath] != [art.name] or bookmark[kBookmarkCNIDPath] != [art.stat().st_ino]):
+    raise SystemExit("Finder background references do not match this installer volume")
+if name != "Chimebar-" + sys.argv[2]:
+    raise SystemExit("Installer volume must identify the app version")
 image = subprocess.check_output(["sips", "-g", "pixelWidth", "-g", "pixelHeight",
                                  str(root / ".background.tiff")], text=True)
 width, height = map(int, re.findall(r"pixel(?:Width|Height): (\d+)", image))
@@ -35,7 +55,7 @@ if (left[0] >= right[0] or left[0] + right[0] != width or left[1] != right[1]
         or left[1] - icons["iconSize"] / 2 < 106
         or left[1] + icons["iconSize"] / 2 + 2 * icons["textSize"] > 276):
     raise SystemExit("Installer icons are misaligned or overlap instructions")
-print("Verified Finder window, artwork and icon placement")
+print("Verified Finder background references, window bounds and icon placement")
 PY
 app="$mount/Chimebar.app"
 codesign --verify --deep --strict "$app"

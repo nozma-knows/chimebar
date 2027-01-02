@@ -2,7 +2,7 @@
 
 Monitor T3 Code, Claude Code and Codex from your Mac menu bar. Connect Gemini CLI, OpenCode, Copilot CLI and Cursor (preview) in Settings. See which sessions are working, which need a reply and which just finished. Click a session to reopen it or see the available ways to continue.
 
-**[Download Chimebar for Mac](https://github.com/Milbo-LLC/chimebar/releases/download/v1.3.0/Chimebar-1.3.0.dmg)** · [All releases](https://github.com/Milbo-LLC/chimebar/releases) · [Setup guide](https://chimebar.com/setup.html)
+**[Download Chimebar for Mac](https://github.com/Milbo-LLC/chimebar/releases/download/v1.3.0/Chimebar-1.3.0-Installer.dmg)** · [All releases](https://github.com/Milbo-LLC/chimebar/releases) · [Setup guide](https://chimebar.com/setup.html)
 
 Open the signed and notarized disk image, drag Chimebar into Applications and open it from there. Look for the three bars in the menu bar. Requires macOS 14 or later on Apple silicon or Intel.
 

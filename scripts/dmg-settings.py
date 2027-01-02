@@ -1,4 +1,10 @@
 # Executed by dmgbuild with the two paths passed via -D.
+def create_hook(mount_point, options):
+    # Also catch a competing mount between preflight and image creation.
+    if mount_point != "/Volumes/" + options["volume_name"]:
+        raise RuntimeError(f"Unexpected installer mount path: {mount_point}")
+
+
 files = [defines["app"]]
 symlinks = {"Applications": "/Applications"}
 icon = defines["app"] + "/Contents/Resources/Chimebar.icns"
