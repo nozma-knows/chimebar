@@ -155,6 +155,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     #endif
     private let monitor = Monitor()
     private var status: NSStatusItem!
+    private var notchVisible = false
     private var panel: FloatingPanel!
     private var host: PulseHost!
     @Published private(set) var expanded = false
@@ -524,7 +525,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             else { layout() }
         }
         preferences = setup
-        panel?.orderOut(nil)
+        hideOverlay()
         setup.show(page)
     }
 
@@ -860,9 +861,32 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         motion.update(snapshot, animate: !smoke && !screensAsleep && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
+    // macOS places the status item independently. A full title can start
+    // behind the right wing and leave half a second set of counters exposed.
+    private func setNotchVisible(_ visible: Bool) {
+        guard notchVisible != visible else { return }
+        notchVisible = visible
+        updateStatus()
+    }
+
+    private func hideOverlay() {
+        panel?.orderOut(nil)
+        setNotchVisible(false)
+    }
+
     private func updateStatus() {
         updateMotion()
         let a = snapshot.running, b = snapshot.input
+        let summary = "Chimebar · \(a) running · \(b) need input · \(snapshot.completed) unseen completions"
+        let hint = pendingDevices > 0 ? "Right-click to review a device request" : "Click for activity · Right-click for options"
+        guard let button = status.button else { return }
+        button.toolTip = summary + "\n" + hint
+        button.setAccessibilityLabel(summary)
+        if notchVisible {
+            button.attributedTitle = NSAttributedString(string: "")
+            button.imagePosition = .imageOnly
+            return
+        }
         let title = NSMutableAttributedString(string: modeLabel.map { " " + $0 } ?? "")
         title.append(NSAttributedString(string: " \(a)  "))
         let hand = NSTextAttachment()
@@ -876,9 +900,8 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         if pendingDevices > 0 {
             title.append(NSAttributedString(string: "  +\(pendingDevices)"))
         }
-        status.button?.attributedTitle = title
-        status.button?.toolTip = pendingDevices > 0 ? "Right-click to review a device request" :
-            "Chimebar · \(a) running · \(b) need input · \(snapshot.completed) unseen completions\nClick for activity · Right-click for options"
+        button.attributedTitle = title
+        button.imagePosition = .imageLeading
     }
 
     @objc private func statusClicked() {
@@ -897,13 +920,13 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @objc private func revealMenuBar() {
         menuRevealTask?.cancel()
         closePanel()
-        panel.orderOut(nil)
         menuRevealTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(10))
             guard !Task.isCancelled, let self else { return }
             menuRevealTask = nil
             layout()
         }
+        hideOverlay()
     }
 
     func openPinned() {
@@ -1116,14 +1139,15 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func layout(prepare: Bool = false) {
-        guard preferences == nil, menuRevealTask == nil else { panel.orderOut(nil); return }
+        guard preferences == nil, menuRevealTask == nil else { hideOverlay(); return }
         let dashboard = prepare || expanded || closing
         let anchor = topAnchor
         let active = snapshot.hasActivity || (style == .docked && snapshot.completed > 0)
         guard dashboard || drag != nil || (active && !menuOnly), let display else {
-            panel.orderOut(nil)
+            hideOverlay()
             return
         }
+        setNotchVisible(anchor?.isFlat == false)
         let visible = display.usable
         let height = anchor.map { min(visible.maxY, $0.center.y - $0.height) - visible.minY } ?? visible.height
         if availableHeight != height { availableHeight = height }
@@ -1803,6 +1827,15 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         updateStatus()
         layout()
         guard let anchor = topAnchor, anchor.isFlat == docked, anchor.center.y == display.frame.maxY else { return false }
+        guard let button = status.button else { return false }
+        let title = button.attributedTitle
+        func statusMatches(_ showCounts: Bool) -> Bool {
+            button.image != nil && button.imagePosition == (showCounts ? .imageLeading : .imageOnly) &&
+                (showCounts ? button.attributedTitle.string.contains("✓ ") : button.attributedTitle.length == 0)
+        }
+        // A refresh must not restore duplicate counters over a visible notch.
+        updateStatus()
+        guard statusMatches(docked), title.string == button.attributedTitle.string else { return false }
         let compact = panel.frame
         print("\(name) compact \(compact)")
         guard panel.isVisible, compact.height == anchor.height,
@@ -1812,7 +1845,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         setHoverState(true)
         try? await Task.sleep(for: .milliseconds(500))
         print("\(name) expanded \(panel.frame)")
-        guard expanded, !pinned, panel.frame.contains(compact), panel.frame.width >= 392,
+        guard expanded, !pinned, statusMatches(docked), panel.frame.contains(compact), panel.frame.width >= 392,
               panel.frame.maxY == compact.maxY, panel.frame.height > 200,
               !panel.canBecomeKey, !NSApp.isActive else { return false }
         captureDemo("--capture-\(name)-open")
@@ -1821,24 +1854,26 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         guard expanded, pinned else { return false }
         closePanel()
         try? await Task.sleep(for: .milliseconds(380))
-        guard panel.frame == compact, !expanded else { return false }
+        guard panel.frame == compact, !expanded, statusMatches(docked) else { return false }
         snapshot.rows.removeAll { $0.phase != .completed }
         layout()
         guard panel.isVisible else { return false }
         snapshot = Snapshot()
+        updateStatus()
         layout()
-        guard !panel.isVisible else { return false }
+        guard !panel.isVisible, statusMatches(true), button.attributedTitle.string.contains("✓ 0") else { return false }
         snapshot = .dashboardDemo()
+        updateStatus()
         toggleOverlay()
-        guard menuOnly, !panel.isVisible else { return false }
+        guard menuOnly, !panel.isVisible, statusMatches(true) else { return false }
         toggleOverlay()
-        guard panel.frame == compact, panel.isVisible else { return false }
+        guard panel.frame == compact, panel.isVisible, statusMatches(docked) else { return false }
         #if CHIMEBAR_DEV
         simulateNotch = false
         #endif
         overlay.set(.pill, on: display.id)
         layout()
-        return panel.frame.height == 34 && topAnchor == nil && panel.frame.width == pillWidth
+        return panel.frame.height == 34 && topAnchor == nil && panel.frame.width == pillWidth && statusMatches(true)
     }
 
     private func captureDemo(_ flag: String) {

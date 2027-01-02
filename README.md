@@ -2,7 +2,7 @@
 
 Monitor T3 Code, Claude Code and Codex from your Mac menu bar. Connect Gemini CLI, OpenCode, Copilot CLI and Cursor (preview) in Settings. See which sessions are working, which need a reply and which just finished. Click a session to reopen it or see the available ways to continue.
 
-**[Download Chimebar for Mac](https://github.com/Milbo-LLC/chimebar/releases/download/v1.2.0/Chimebar-1.2.0.dmg)** · [All releases](https://github.com/Milbo-LLC/chimebar/releases) · [Setup guide](https://chimebar.com/setup.html)
+**[Download Chimebar for Mac](https://github.com/Milbo-LLC/chimebar/releases/download/v1.3.0/Chimebar-1.3.0.dmg)** · [All releases](https://github.com/Milbo-LLC/chimebar/releases) · [Setup guide](https://chimebar.com/setup.html)
 
 Open the signed and notarized disk image, drag Chimebar into Applications and open it from there. Look for the three bars in the menu bar. Requires macOS 14 or later on Apple silicon or Intel.
 
@@ -121,7 +121,7 @@ In **Settings → General**, choose **Follow main display** or select a screen. 
 - **Floating pill** lets you drag the overlay anywhere. Chimebar remembers its position.
 - **Menu bar only** hides the overlay. Click the menu bar item to open the dashboard.
 
-Docked stays attached around a detected MacBook notch. On flat screens, Chimebar temporarily uses a floating pill if the display is narrow or its own status item is too close to the center. Chimebar cannot detect every app’s menu layout. To reach a covered item, hold Option as you move onto the bar or right-click and choose **Reveal Menu Bar for 10 Seconds**. Click the menu bar icon to reopen sooner.
+When the notch shows counts, the separate menu bar shortcut shows only the Chimebar icon. The full counts return when the notch overlay hides. On flat screens, Chimebar temporarily uses a floating pill if the display is narrow or its own status item is too close to the center. Chimebar cannot detect every app’s menu layout. To reach a covered item, hold Option as you move onto the bar or right-click and choose **Reveal Menu Bar for 10 Seconds**. Click the menu bar icon to reopen sooner.
 
 Existing floating positions and menu bar preferences are preserved. Choose **Docked** to restore the default on the selected display.
 
