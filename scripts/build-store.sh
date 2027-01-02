@@ -26,7 +26,7 @@ if plutil -extract AgentPulsePrerelease raw "$info" >/dev/null 2>&1; then
 fi
 plutil -insert AgentPulseProduction -bool YES "$info"
 plutil -insert LSApplicationCategoryType -string public.app-category.developer-tools "$info"
-plutil -insert NSHumanReadableCopyright -string "Copyright © 2027 Chimebar" "$info"
+plutil -insert NSHumanReadableCopyright -string "Copyright © 2027 Milbo LLC" "$info"
 plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$info"
 plutil -insert DTPlatformName -string macosx "$info"
 plutil -insert DTSDKName -string "macosx$(xcrun --sdk macosx --show-sdk-version)" "$info"

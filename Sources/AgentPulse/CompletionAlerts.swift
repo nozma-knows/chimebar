@@ -91,6 +91,52 @@ enum CompletionBanners: Int {
     }
 }
 
+/// Acknowledgements belong to this viewer. Never remove a result from the
+/// provider snapshot or from the activity sent to other machines.
+struct ReviewedCompletions {
+    private let defaults: UserDefaults?
+    private let key = "reviewedCompletions.v1"
+    private var finishes: [String: Date]
+
+    init(defaults: UserDefaults? = nil, now: Date = Date()) {
+        self.defaults = defaults
+        finishes = defaults?.dictionary(forKey: key) as? [String: Date] ?? [:]
+        expire(now: now)
+    }
+
+    // Run IDs survive metadata edits. Peers and some providers only supply
+    // a finish time, so use that instead when no run ID is available.
+    static func fingerprint(_ row: Session, scope: String) -> String {
+        let group = row.deviceID == nil ? "local" : scope
+        let turn = row.run.map { "run:" + $0 } ?? "end:" + String(row.updated.timeIntervalSince1970)
+        let fields = [group, row.id, turn].map { "\($0.utf8.count):" + $0 }.joined()
+        return Data(SHA256.hash(data: Data(fields.utf8))).base64EncodedString()
+    }
+
+    private mutating func expire(now: Date) {
+        let oldCount = finishes.count
+        finishes = finishes.filter { $0.value >= now - Activity.recent && $0.value <= now + 90 }
+        if finishes.count != oldCount { defaults?.set(finishes, forKey: key) }
+    }
+
+    mutating func mark(_ rows: [Session], scope: String) {
+        for row in rows where row.phase == .completed {
+            finishes[Self.fingerprint(row, scope: scope)] = row.updated
+        }
+        defaults?.set(finishes, forKey: key)
+    }
+
+    mutating func visible(_ source: Snapshot, scope: String, now: Date = Date()) -> Snapshot {
+        guard !finishes.isEmpty else { return source }
+        expire(now: now)
+        var result = source
+        result.rows.removeAll { row in
+            row.phase == .completed && finishes[Self.fingerprint(row, scope: scope)] != nil
+        }
+        return result
+    }
+}
+
 /// A notification carries only a random token. Persist a short-lived digest
 /// so a cold launch can match the same device and thread against trusted rows.
 /// No titles, raw session identifiers, links or commands go into this index.
@@ -99,6 +145,7 @@ struct NotificationTargets {
         let token: String
         let fingerprint: Data
         let created: Date
+        let finish: String?
     }
 
     private let defaults: UserDefaults
@@ -125,7 +172,9 @@ struct NotificationTargets {
     mutating func register(_ request: UNNotificationRequest, for row: Session, scope: String, now: Date = Date()) {
         let token = request.identifier
         entries.removeAll { $0.token == token || now.timeIntervalSince($0.created) >= Self.lifetime }
-        entries.append(Entry(token: token, fingerprint: fingerprint(row, token: token, scope: scope), created: now))
+        let finish = row.phase == .completed ? ReviewedCompletions.fingerprint(row, scope: scope) : nil
+        entries.append(Entry(token: token, fingerprint: fingerprint(row, token: token, scope: scope),
+                             created: now, finish: finish))
         entries = Array(entries.suffix(128))
         save()
     }
@@ -138,6 +187,15 @@ struct NotificationTargets {
         guard let entry = entries.first(where: { $0.token == token }),
               now.timeIntervalSince(entry.created) < Self.lifetime else { return nil }
         return rows.first { fingerprint($0, token: token, scope: scope) == entry.fingerprint }
+    }
+
+    mutating func removeReviewed(_ rows: [Session], scope: String) -> Set<String> {
+        let finishes = Set(rows.map { ReviewedCompletions.fingerprint($0, scope: scope) })
+        let tokens = Set(entries.compactMap { entry in
+            entry.finish.map(finishes.contains) == true ? entry.token : nil
+        })
+        remove(tokens)
+        return tokens
     }
 
     mutating func remove(_ tokens: Set<String>) {

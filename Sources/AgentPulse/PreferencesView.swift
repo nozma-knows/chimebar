@@ -82,7 +82,12 @@ enum SetupStatus: Equatable {
     var hint: String {
         switch self {
         case .checking: return "Looking for activity on this Mac…"
-        case .missing: return "Start a session in any one app, then check again."
+        case .missing:
+            #if APP_STORE
+            return "Choose one folder to start monitoring this Mac."
+            #else
+            return "Start a task in one tool or connect another agent."
+            #endif
         case .ready(1): return "One source is ready. You can continue."
         case .ready(let count): return "\(count) sources are ready. You can continue."
         case .active: return "Click a session to open it or see ways to continue."
@@ -94,23 +99,27 @@ struct SourceHealth {
     let source: Source
     let issue: String?
     let loading: Bool
+    let unconfigured: Bool
     let projects: Int
 
     init(_ source: Source, snapshot: Snapshot, loading: Bool) {
         self.source = source
         self.issue = snapshot.issues[source]
+        self.unconfigured = snapshot.unconfiguredSources.contains(source)
         self.projects = snapshot.projects
         self.loading = loading
     }
 
     var label: String {
         if loading { return "Checking…" }
+        if unconfigured { return "Not detected" }
         if let issue { return issue.contains("projects unavailable") ? "Limited" : "Unavailable" }
         return "Ready"
     }
 
     var message: String {
         if loading { return "Checking local activity…" }
+        if unconfigured { return "Start a task in \(source.rawValue) to connect." }
         if let issue {
             #if APP_STORE
             return issue
@@ -137,7 +146,11 @@ struct PreferencesView: View {
     @ObservedObject var navigation: PreferencesWindow
     @State private var showUpdates = false
     @State private var moreAgents = false
+    @State private var copiedSetup = false
     @State private var showCollector = false
+    #if !APP_STORE
+    @StateObject private var discovery = AgentDiscovery()
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -173,92 +186,35 @@ struct PreferencesView: View {
     @ViewBuilder private func guide(_ step: GuideStep) -> some View {
         switch step {
         case .welcome:
-            VStack(spacing: 18) {
-                SetupPreview()
+            VStack(spacing: 22) {
                 VStack(spacing: 8) {
                     Text("Your agents, at a glance").font(.system(size: 26, weight: .semibold)).tracking(-0.8)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Track coding agents across your Mac and Linux workspaces.\nLocal monitoring is free. No sign-in required.")
+                    Text("Check the counts in your menu bar. Click the Chimebar icon to see each task.")
                         .multilineTextAlignment(.center).foregroundStyle(.secondary).font(.system(size: 14))
-                        .lineSpacing(2)
                 }
-                Label("Click the preview to collapse or expand it", systemImage: "cursorarrow.click")
-                    .font(.callout).foregroundStyle(Color.pulseAccent)
+                SetupPreview(snapshot: controller.snapshot, loading: controller.loading)
+                Text("Monitoring this Mac is free. No account needed.").foregroundStyle(.secondary)
             }
         case .sources:
-            sourcePane
+            sourcePane.padding(.top, 23)
         case .preferences:
-            VStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Choose where to see activity").font(.system(size: 22, weight: .semibold))
-                        .tracking(-0.6).accessibilityAddTraits(.isHeader)
-                    Text("Counts stay in the menu bar. The floating pill hides when idle.")
-                        .foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                DisplayChoice(controller: controller)
-                SettingsGroup {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    SetupHeading("Make Chimebar yours", "The menu bar is always available. The floating pill hides when idle.")
+                    DisplayChoice(controller: controller)
                     LoginControl(login: navigation.login)
-                    Divider()
                     notificationControls
-                }
-            }
-        case .machines:
-            VStack(spacing: 16) {
-                machineHeading
-                ViewThatFits(in: .vertical) {
-                    machines.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { machines }
-                }
-            }
-        case .ready:
-            VStack(spacing: 18) {
-                HStack(spacing: 10) {
-                    AgentMark().frame(width: 21, height: 18)
-                    Text("\(controller.snapshot.running)")
-                    Image(systemName: "hand.raised.fill")
-                    Text("\(controller.snapshot.input)")
-                    Image(systemName: "checkmark")
-                    Text("\(controller.snapshot.completed)")
-                }.font(.system(size: 17, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(.white).padding(.horizontal, 22).padding(.vertical, 12)
-                    .background(Color.pulseInk, in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.22)))
-                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-                    .frame(maxWidth: .infinity).frame(height: 94)
-                    .background { BrandBackdrop() }.clipShape(RoundedRectangle(cornerRadius: 15))
-                    .accessibilityLabel("Menu bar counts for running, needs input and completed")
-                VStack(spacing: 6) {
-                    Text("Chimebar is in your menu bar").font(.system(size: 22, weight: .semibold))
-                        .tracking(-0.6).accessibilityAddTraits(.isHeader)
-                    Text("Open the dashboard and click the gear for settings.").foregroundStyle(.secondary)
-                }
-                SettingsGroup {
-                    tip(nil, "Running", "Agents working right now")
-                    Divider()
-                    tip("hand.raised.fill", "Needs input", "Sessions waiting for your response")
-                    Divider()
-                    tip("checkmark", "Completed", "Finished in the last 15 minutes")
-                }
-                if setupStatus == .missing {
-                    Button("Review sources") { navigation.select(.guide(.sources)) }.buttonStyle(.link)
-                } else {
-                    Text(controller.snapshot.rows.isEmpty && !controller.loading
-                         ? "Start a task in a connected app to see your first session." : setupStatus.hint)
-                        .foregroundStyle(.secondary)
-                }
-            }
+                    testControls
+                    Label("Add another Mac or Linux VM anytime in Settings → Machines.", systemImage: "desktopcomputer")
+                        .font(.callout).foregroundStyle(.secondary)
+                }.padding(.vertical, 12).padding(.horizontal, 3)
+            }.onDisappear { controller.stopPreview() }
         }
     }
 
     private var machineHeading: some View {
-        let detail = if controller.signedIn {
-            "Manage your Macs and Linux workspaces."
-        } else if navigation.page.inGuide {
-            "Connect another Mac or Linux workspace.\nYou can also do this later in Settings."
-        } else {
-            "See activity from your Macs and Linux workspaces in one dashboard."
-        }
-        return SetupHeading("Work across machines", detail)
+        SetupHeading("Work across machines", "Sync is optional. Each machine monitors the tools running there.")
     }
 
     private var sourcePane: some View {
@@ -270,15 +226,37 @@ struct PreferencesView: View {
                 .background(alignment: .bottom) { Divider() }
             ScrollView {
                 if moreAgents {
+                    #if APP_STORE
                     IntegrationSettings(controller: controller).padding(.trailing, 4)
+                    #else
+                    IntegrationSettings(controller: controller, discovery: discovery).padding(.trailing, 4)
+                    #endif
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
+                        #if APP_STORE
+                        SetupHeading("Connect your agents", "Choose a folder for each app you use.\nYou can revoke read access anytime.")
+                        #else
                         SetupHeading("Your agents on this Mac", "Chimebar tracks session status without saving messages.")
+                        #endif
                         sources
+                        Button { moreAgents = true } label: {
+                            Label(moreAgentsLabel, systemImage: "plus.circle")
+                        }.buttonStyle(.plain).foregroundStyle(Color.pulseAccent).clickable()
                     }.padding(.trailing, 4)
                 }
-            }
+            }.id(moreAgents)
         }
+        #if !APP_STORE
+        .task { await discovery.update(controller) }
+        #endif
+    }
+
+    private var moreAgentsLabel: String {
+        #if !APP_STORE
+        let names = discovery.suggestions.map(\.rawValue)
+        if !names.isEmpty { return "Detected " + names.joined(separator: ", ") + " · Set up" }
+        #endif
+        return "Connect Cursor, Gemini CLI, OpenCode or Copilot CLI"
     }
 
     private func sourceTab(_ title: String, icon: String, more: Bool) -> some View {
@@ -304,7 +282,9 @@ struct PreferencesView: View {
     private func footer(_ step: GuideStep) -> some View {
         HStack {
             if step == .welcome {
-                Button("Open Dashboard") { navigation.finish() }.buttonStyle(.plain).foregroundStyle(.secondary).clickable()
+                Button(setupStatus == .active ? step.forward : "Open Dashboard") {
+                    if setupStatus == .active { move(1) } else { navigation.finish() }
+                }.buttonStyle(PulseAction())
             } else {
                 Button { move(-1) } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.plain).clickable()
             }
@@ -312,8 +292,10 @@ struct PreferencesView: View {
             if step == .sources && setupStatus == .active {
                 Button("Open Dashboard") { navigation.finish() }.buttonStyle(.link)
             }
-            Button(forwardLabel(step)) { move(1) }
-                .keyboardShortcut(.defaultAction).buttonStyle(PulseAction(primary: true))
+            Button(forwardLabel(step)) {
+                if step == .welcome && setupStatus == .active { navigation.finish() }
+                else { move(1) }
+            }.keyboardShortcut(.defaultAction).buttonStyle(PulseAction(primary: true))
         }
         .overlay {
             HStack(spacing: 6) {
@@ -328,7 +310,7 @@ struct PreferencesView: View {
     }
 
     private func forwardLabel(_ step: GuideStep) -> String {
-        if step == .machines && controller.syncSummary == nil { return "Use This Mac Only" }
+        if step == .welcome && setupStatus == .active { return "Open Dashboard" }
         if step == .sources && setupStatus == .missing { return "Set Up Later" }
         return step.forward
     }
@@ -337,40 +319,42 @@ struct PreferencesView: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { navigation.move(offset) }
     }
 
-    private func tip(_ icon: String?, _ label: String, _ detail: String) -> some View {
-        HStack(spacing: 10) {
-            Group {
-                if let icon { Image(systemName: icon) }
-                else { AgentMark().frame(width: 16, height: 14) }
-            }.frame(width: 22).foregroundStyle(Color.pulseAccent)
-            Text(label).fontWeight(.medium)
-            Spacer()
-            Text(detail).foregroundStyle(.secondary)
-        }.frame(minHeight: 22)
-    }
-
     private var sources: some View {
-        VStack(spacing: 14) {
+        let order = Source.builtIn.sorted {
+            !controller.snapshot.unconfiguredSources.contains($0) && controller.snapshot.unconfiguredSources.contains($1)
+        }
+        return VStack(spacing: 14) {
             SettingsGroup {
-                ForEach(Source.builtIn, id: \.self) { source in
+                ForEach(order, id: \.self) { source in
                     let health = SourceHealth(source, snapshot: controller.snapshot, loading: controller.loading)
-                    if source != Source.builtIn.first { Divider() }
+                    if source != order.first { Divider() }
+                    #if APP_STORE
+                    let authorized = StoreSources.directory(source) != nil
+                    #endif
                     HStack(spacing: 12) {
                         Badge(source: source).background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(source.rawValue).fontWeight(.semibold)
+                            #if APP_STORE
+                            if !authorized {
+                                FolderPath(source: source)
+                            } else {
+                                Text(health.message).font(.callout).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            #else
                             Text(health.message).font(.callout).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            #endif
                         }
                         Spacer(minLength: 4)
                         #if APP_STORE
-                        let authorized = StoreSources.directory(source) != nil
                         Button(authorized ? "Disconnect" : "Choose Folder…") {
                             controller.chooseSource(source, remove: authorized)
                         }.buttonStyle(PulseAction(primary: !authorized))
                         #else
                         HStack(spacing: 6) {
-                            Circle().fill(health.loading ? Color.secondary : health.issue == nil ? Color.pulseAccent : .orange)
+                            Circle().fill(health.loading || health.unconfigured ? Color.secondary : health.issue == nil ? Color.pulseAccent : .orange)
                                 .frame(width: 7, height: 7)
                             Text(health.label).font(.system(size: 11, weight: .medium))
                         }.fixedSize().padding(.horizontal, 8).padding(.vertical, 4)
@@ -380,10 +364,15 @@ struct PreferencesView: View {
                 }
             }
             HStack {
-                Text(setupStatus == .active ? "You only need one source to get started." : setupStatus.hint)
+                Text(setupStatus == .active ? "Sessions are visible in your dashboard." : setupStatus.hint)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Check Again") { controller.refresh(force: true) }.buttonStyle(PulseAction()).disabled(controller.loading)
+                Button("Check Again") {
+                    controller.refresh(force: true)
+                    #if !APP_STORE
+                    Task { await discovery.update(controller) }
+                    #endif
+                }.buttonStyle(PulseAction()).disabled(controller.loading)
             }
         }
     }
@@ -426,18 +415,10 @@ struct PreferencesView: View {
 
     @ViewBuilder private var notificationControls: some View {
         notificationNotice
-        Group {
-            if navigation.page.inGuide {
-                SettingSwitch("Input and failure alerts", isOn: attentionEnabled)
-                Divider()
-                SettingSwitch("Completion banners", isOn: completionEnabled)
-            } else {
-                SettingsGroup {
-                    alertRow(.attention, enabled: attentionEnabled)
-                    Divider()
-                    alertRow(.completion, enabled: completionEnabled)
-                }
-            }
+        SettingsGroup {
+            alertRow(.attention, enabled: attentionEnabled)
+            Divider()
+            alertRow(.completion, enabled: completionEnabled)
         }.disabled(controller.requestingAlerts)
         if let message = controller.notificationFeedback {
             Text(message).font(.callout).foregroundStyle(.secondary)
@@ -538,12 +519,12 @@ struct PreferencesView: View {
                 }
             }.disabled(controller.requestingAlerts)
         } else if controller.notificationAccess == .unrequested {
-            Text("Turn on an alert, then choose Allow when macOS asks.")
+            Text("Preview a sound with ▶. Turn on an alert and choose Allow to send a test.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
 
-    private func machineRow(_ title: String, detail: String, button: String,
+    private func machineRow(_ title: String, detail: String, button: String, primary: Bool = true,
                             action: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
@@ -553,9 +534,17 @@ struct PreferencesView: View {
             }
             Spacer(minLength: 0)
             Button(action: action) {
-                Text(button).fixedSize().frame(minWidth: controller.signedIn ? 144 : nil)
-            }.buttonStyle(PulseAction(primary: true))
+                Text(button).fixedSize().frame(minWidth: primary ? 133 : 141)
+            }.buttonStyle(PulseAction(primary: primary))
         }
+    }
+
+    private var canInstallVM: Bool {
+        #if APP_STORE
+        false
+        #else
+        controller.signedIn
+        #endif
     }
 
     private var machines: some View {
@@ -563,7 +552,6 @@ struct PreferencesView: View {
             machineRow(controller.signedIn ? "Chimebar account" : controller.syncSummary == nil ? "This Mac only" : "File sync",
                        detail: controller.syncSummary ?? "Activity stays on this Mac.",
                        button: controller.signedIn ? "Account & Devices…" : "Sign In…") { controller.showAccount() }
-            Divider()
             if controller.collectorAccess?.needsServiceMigration == true {
                 Text("This Mac is still connected to the earlier beta. Keep it signed in until you’re ready to pair all devices again.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -572,21 +560,36 @@ struct PreferencesView: View {
                 Button("Review device request…") { controller.showAccount() }
                     .buttonStyle(PulseAction(primary: true))
             }
-            Text(controller.signedIn
-                 ? "To add a Mac, sign in there with the same account and approve it here."
-                 : "Cloud sync is optional. Sign in on both Macs, then compare the codes and approve the new Mac here. You can pair a Linux collector after sign-in.")
-                .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             if controller.plan?.syncPaused == true {
                 Button("View Chimebar Pro…") { navigation.select(.settings(.plan)) }
                     .buttonStyle(PulseAction(primary: true))
             }
-            #if !APP_STORE
-            if controller.signedIn {
-                Divider()
-                machineRow("Linux workspace", detail: "Monitor a VM over SSH.",
-                           button: "Add or Manage VM…") { showCollector = true }
+            Divider()
+            machineRow("Another Mac", detail: "Install Chimebar there and sign in with the same account. Match the codes before approving it here.",
+                       button: "Copy Setup Link", primary: false) {
+                NSPasteboard.general.clearContents()
+                copiedSetup = NSPasteboard.general.setString("https://chimebar.com/setup.html", forType: .string)
             }
-            #endif
+            if copiedSetup {
+                Label("Setup link copied. Open it on the other Mac.", systemImage: "checkmark.circle.fill")
+                    .font(.callout).foregroundStyle(Color.pulseAccent)
+                    .task {
+                        try? await Task.sleep(for: .seconds(4))
+                        copiedSetup = false
+                    }
+            }
+            Divider()
+            if canInstallVM {
+                machineRow("Linux VM", detail: "Install a background helper using SSH. You can close SSH after setup.",
+                           button: "Add or Manage VM…") { showCollector = true }
+            } else {
+                machineRow("Linux VM", detail: controller.signedIn
+                           ? "Run the helper on the VM as the user running your agents, then approve it here."
+                           : "Sign in on this Mac first. Use the same Linux user as your agents on the VM.",
+                           button: "VM Instructions ↗", primary: false) {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/Milbo-LLC/chimebar/blob/main/collector/README.md#connect-a-linux-vm")!)
+                }
+            }
             if controller.syncSummary == nil {
                 Divider()
                 Button("Pair with a file…") { controller.pair() }.buttonStyle(.plain).foregroundStyle(Color.pulseAccent).clickable()
@@ -678,7 +681,7 @@ struct PreferencesView: View {
             case .connections:
                 let route = navigation.route
                 ConnectionsView(model: controller.connections, row: route.row, machines: route.machines,
-                                host: route.host, editing: $navigation.editingMachine)
+                                host: route.host, editing: $navigation.editingMachine, onOpened: controller.markOpened)
                     .id(route.id)
             case .sources:
                 sourcePane
@@ -694,7 +697,14 @@ struct PreferencesView: View {
                     }.padding(2)
                 }.onDisappear { controller.stopPreview() }
             case .plan:
+                #if APP_STORE
+                ScrollView {
+                    PlanView(controller: controller) { navigation.select(.settings(.machines)) }
+                        .padding(.trailing, 4).padding(.vertical, 2)
+                }.onAppear { if controller.signedIn { controller.checkDevices() } }
+                #else
                 PlanView(controller: controller) { navigation.select(.settings(.machines)) }
+                #endif
             case .machines:
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {

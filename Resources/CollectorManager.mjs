@@ -132,6 +132,7 @@ async function main() {
   if (!semver.test(version) || !/^[a-f0-9]{64}$/.test(expected)) fail('archive')
   process.umask(0o077)
   const before = await inspect()
+  let hooks
   if (action !== 'check') {
     if ((before.device || 'unpaired') !== expectedDevice) fail('changed')
     if (before.foreground || (before.running && !before.active)) fail('busy')
@@ -157,7 +158,24 @@ async function main() {
       }
     } else {
       if (!before.managed) fail('missing')
-      if (action === 'remove') {
+      const change = /^(connect|disconnect)-(cursor|gemini|opencode|copilot)$/.exec(action)
+      if (action === 'agents' || change) {
+        if (!before.device) fail('pairing')
+        // Only run the hook helper from the verified managed release. Never pass
+        // a host-supplied command, config content or path back to the Mac.
+        const files = await payload()
+        if (!files['hooks.mjs']) fail('archive')
+        verify(files)
+        function invoke(...args) {
+          const result = spawnSync(process.execPath, [join(dest, 'hooks.mjs'), ...args], {
+            cwd: dest, encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'],
+          })
+          if (result.status !== 0) fail('hooks')
+          return result.stdout
+        }
+        if (change) invoke(change[1] === 'connect' ? 'install' : 'remove', change[2])
+        hooks = JSON.parse(invoke('status'))
+      } else if (action === 'remove') {
         verify(await payload())
         if (before.running && before.active !== version) fail('busy')
         if (before.startup) run('disable')
@@ -170,6 +188,6 @@ async function main() {
       else fail('pairing')
     }
   }
-  console.log('AP7 report ' + JSON.stringify(await inspect()))
+  console.log('AP7 report ' + JSON.stringify({ ...await inspect(), hooks }))
 }
 main().catch(e => { console.log('AP7 error ' + (e.reason || 'failed')); process.exitCode = 1 })

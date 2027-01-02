@@ -56,6 +56,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         didSet { updateSections() }
     }
     @Published private(set) var completions = Completions()
+    private var reviewed = ReviewedCompletions()
     private var local = Snapshot()
     private var sync: DeviceSync?
     let connections = Connections()
@@ -284,6 +285,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             }
             softwareUpdates.start()
         }
+        if savesSettings { reviewed = ReviewedCompletions(defaults: .standard) }
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = status.button {
             motion.button = button
@@ -377,7 +379,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @objc func showPlan() { presentPreferences(.settings(.plan)) }
     @objc func showMachines() { presentPreferences(.settings(.machines)) }
     @objc func showWelcome() { presentPreferences(.guide(.welcome)) }
-    func showSources() { presentPreferences(.settings(.sources)) }
+    @objc func showSources() { presentPreferences(.settings(.sources)) }
 
     private func presentPreferences(_ page: PreferencesPage) {
         guard savesSettings else { return }
@@ -403,7 +405,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         setup.show(page)
     }
 
-    @objc private func didWake() { refresh(force: true) }
+    @objc private func didWake() {
+        refresh(force: true)
+        if signedIn { checkDevices() }
+    }
     @objc private func reposition() { layout() }
 
     private func connectWatcher() {
@@ -422,13 +427,17 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             panel.showsHiddenFiles = true
             panel.prompt = "Allow Access"
             let path = "~/" + StoreSources.folder(source)
-            panel.message = "Choose " + path + " to read " + (source.isIntegration ? "integration" : source.rawValue) + " activity. Press ⇧⌘G to enter this path."
+            // Suggest the actual user folder to the system picker, not the
+            // sandbox container. No read access until the user confirms.
+            panel.directoryURL = FileManager.default.homeDirectory(forUser: NSUserName())?
+                .appendingPathComponent(StoreSources.folder(source), isDirectory: true)
+            panel.message = "Allow read-only access to " + path + ". If it isn’t shown, press ⇧⌘G and enter the path."
             guard panel.runModal() == .OK, let url = panel.url else { return }
             do { try StoreSources.authorize(url, for: source) }
             catch {
                 let alert = NSAlert()
                 alert.messageText = "Choose " + path
-                alert.informativeText = "Chimebar only accepts the specific session folder."
+                alert.informativeText = "Open the app and start a session if this folder is missing. In the folder picker, press ⇧⌘G and enter " + path + "."
                 alert.runModal()
                 return
             }
@@ -484,6 +493,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             loading = false
             updating = false
             if full || local.rows != previous.rows || local.issues != previous.issues ||
+                local.unconfiguredSources != previous.unconfiguredSources ||
                 local.projects != previous.projects || !changes.isEmpty || pendingNotification != nil {
                 publishActivity()
                 displayActivity(changes: changes)
@@ -511,8 +521,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func displayActivity(changes: [Session] = []) {
-        snapshot = connections.saved.applying(to: sync?.combined(local) ?? local)
-        connections.receive(sync, rows: snapshot.rows)
+        let activity = connections.saved.applying(to: sync?.combined(local) ?? local)
+        connections.receive(sync, rows: activity.rows)
+        snapshot = reviewed.visible(activity, scope: connections.scope)
         if savesSettings {
             let now = Date()
             var next = completions
@@ -581,7 +592,13 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         displayActivity()
     }
 
-    #if !APP_STORE
+    #if APP_STORE
+    func acceptVerifiedPlan(_ next: AccountPlan) {
+        // An older overview may still be returning the pre-purchase plan.
+        deviceCheck?.cancel()
+        applyPlan(next)
+    }
+    #else
     func billing(_ action: BillingAction) {
         guard let access = collectorAccess, !billingBusy else { return }
         billingBusy = true
@@ -698,7 +715,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         hand.bounds = NSRect(x: 0, y: -2, width: 13, height: 14)
         title.append(NSAttributedString(attachment: hand))
         title.append(NSAttributedString(string: " \(b)  ✓ \(snapshot.completed)"))
-        if !snapshot.issues.isEmpty || snapshot.rows.contains(where: { $0.phase == .failed }) {
+        if !snapshot.actionableIssues.isEmpty || snapshot.rows.contains(where: { $0.phase == .failed }) {
             title.append(NSAttributedString(string: " !"))
         }
         if pendingDevices > 0 {
@@ -706,7 +723,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
         status.button?.attributedTitle = title
         status.button?.toolTip = pendingDevices > 0 ? "Right-click to review a device request" :
-            "Chimebar · \(a) running · \(b) need input · \(snapshot.completed) completed in the last 15 minutes\nClick for activity · Right-click for options"
+            "Chimebar · \(a) running · \(b) need input · \(snapshot.completed) unseen completions\nClick for activity · Right-click for options"
     }
 
     @objc private func statusClicked() {
@@ -963,12 +980,30 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    func dismissCompletion(_ id: String? = nil) {
+    func dismissCompletion(_ id: String) {
+        if let item = completions.items.first(where: { $0.id == id }) {
+            markOpened(item.session)
+        }
+    }
+
+    private func markSeen(_ rows: [Session]) {
+        let finished = rows.filter { $0.phase == .completed }
+        guard !finished.isEmpty else { return }
+        let scope = connections.scope
+        reviewed.mark(finished, scope: scope)
+        snapshot = reviewed.visible(snapshot, scope: scope)
         var next = completions
-        if let id { next.dismiss(id) } else { next.dismissAll() }
+        next.reconcile(snapshot.rows, now: Date())
         replaceCompletions(next)
-        updateStatus()
-        layout()
+        // A delivered banner can outlive its in-memory shortcut after relaunch.
+        if let notificationCenter {
+            let tokens = notificationTargets.removeReviewed(finished, scope: scope)
+            if !tokens.isEmpty { notificationCenter.removeDeliveredNotifications(withIdentifiers: Array(tokens)) }
+        }
+        if status != nil {
+            updateStatus()
+            layout()
+        }
     }
 
     func openCompletion(_ id: String) {
@@ -980,10 +1015,8 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         visit(item.session)
     }
 
-    private func markOpened(_ row: Session) {
-        if let item = completions.items.first(where: { $0.session.id == row.id && $0.session.updated == row.updated }) {
-            dismissCompletion(item.id)
-        }
+    func markOpened(_ row: Session) {
+        markSeen([row])
     }
 
     var openThreadURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
@@ -1010,7 +1043,6 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 copyText(web.absoluteString, message: "Couldn’t open · Thread link copied")
             }
         } else {
-            markOpened(row)
             showConnections(for: row, machines: next == .configureSSH)
         }
     }
@@ -1033,7 +1065,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    private enum ThreadAction: Int { case app, browser, link, id, options, screen, configure }
+    private enum ThreadAction: Int { case app, browser, link, id, options, screen, configure, seen }
 
     func threadMenu(_ row: Session) -> NSMenu {
         let menu = NSMenu()
@@ -1064,6 +1096,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         if row.deviceID != nil || row.source == .claude || next == .terminal || next == .options {
             add("Connection Options…", .options)
         }
+        if row.phase == .completed { add("Mark as Seen", .seen) }
         add(row.key.hasPrefix("pid-") ? "Copy Process ID" : "Copy Session ID", .id)
         return menu
     }
@@ -1072,6 +1105,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         guard !demo, let row = item.representedObject as? Session,
               let action = ThreadAction(rawValue: item.tag) else { return }
         switch action {
+        case .seen: markOpened(row)
         case .app: visit(row)
         case .browser: visit(row, browser: true)
         case .link:
@@ -1122,18 +1156,23 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             entry.representedObject = row
             entry.toolTip = [row.name, row.displayProject, row.source.rawValue].compactMap { $0 }.joined(separator: " · ")
         }
-        if !completions.items.isEmpty {
+        if !rows.isEmpty {
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Mark All as Seen", action: #selector(clearCompletions), keyEquivalent: "").target = self
+            let clear = menu.addItem(withTitle: "Mark All as Seen", action: #selector(clearCompletions), keyEquivalent: "")
+            clear.target = self
+            clear.representedObject = rows
         }
         return menu
     }
 
     func showCompletions() { present(completionMenu(newOnly: true)) }
-    @objc private func clearCompletions() { dismissCompletion() }
+    @objc private func clearCompletions(_ sender: NSMenuItem) {
+        // A new finish may have arrived while the menu was open.
+        if let rows = sender.representedObject as? [Session] { markSeen(rows) }
+    }
     @objc private func selectCompletion(_ sender: NSMenuItem) {
         guard let selected = sender.representedObject as? Session,
-              let current = snapshot.completedRows.first(where: { $0.id == selected.id && $0.updated == selected.updated })
+              let current = snapshot.completedRows.first(where: { $0.id == selected.id && $0.run == selected.run && $0.updated == selected.updated })
         else { openPinned(); return }
         visit(current)
     }
@@ -1160,11 +1199,13 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         menu.addItem(.separator())
         if demo { add("Demo · Example data only") }
         else {
-            for source in Source.allCases where !source.isIntegration || snapshot.installedIntegrations.contains(source) {
+            for source in Source.allCases where !snapshot.unconfiguredSources.contains(source) &&
+                (!source.isIntegration || snapshot.installedIntegrations.contains(source)) {
                 let info = snapshot.issues[source] ?? (source == .t3 ? "\(snapshot.projects) projects" : "Connected")
                 add("\(source.rawValue)   ·   \(info)")
             }
             menu.addItem(.separator())
+            add("Connect Agents…", #selector(showSources))
             add("Manage Machines…", #selector(showMachines))
             if plan?.syncPaused == true { add("Resume Sync…", #selector(showPlan)) }
             add("Connections & Saved Chats…", #selector(showConnectionsMenu))
@@ -1537,11 +1578,16 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                         panel.frame.height == dashboardSize.height + 48 && panel.frame.maxY == anchor &&
                         completionMenu().items.first?.representedObject as? Session == row
                     captureDemo("--capture-completion")
-                    dismissCompletion()
+                    let before = snapshot
+                    if let shortcut = inbox.items.first { dismissCompletion(shortcut.id) }
                     try? await Task.sleep(for: .milliseconds(120))
-                    let cleared = completions.items.isEmpty && panel.frame.size == dashboardSize &&
-                        status.button?.attributedTitle.string.contains("✓ 1") == true &&
-                        completionMenu().items.count == 1
+                    let cleared = completions.items.isEmpty && panel.frame.height < dashboardSize.height &&
+                        status.button?.attributedTitle.string.contains("✓ 0") == true &&
+                        completionMenu().items.isEmpty && snapshot.completed == 0
+                    reviewed = ReviewedCompletions()
+                    snapshot = before
+                    updateStatus()
+                    layout()
                     print("Completion badge and shortcut: \(shown && cleared ? "PASS" : "FAIL")")
                     ok = ok && shown && cleared
                 } else { ok = false }

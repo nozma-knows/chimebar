@@ -88,10 +88,18 @@ public struct Session: Identifiable, Equatable, Sendable {
 public struct Snapshot: Sendable {
     public var rows: [Session] = []
     public var issues: [Source: String] = [:]
+    // Keep read failures in issues for Activity's recovery/notification logic.
+    // Only surface an outage if there is something the user can repair.
+    public var unconfiguredSources: Set<Source> = []
+    public var actionableIssues: [Source: String] {
+        issues.filter { !unconfiguredSources.contains($0.key) }
+    }
     public var projects = 0
     public var installedIntegrations: Set<Source> = []
+    // A Store user can authorize the shared events folder before a hook emits a row.
+    public var eventFolderConnected = false
     public var readySources: Int {
-        Source.builtIn.filter { issues[$0] == nil }.count + installedIntegrations.count
+        Source.builtIn.filter { issues[$0] == nil }.count + max(eventFolderConnected ? 1 : 0, installedIntegrations.count)
     }
     public var checked = Date()
     public var running: Int { rows.filter { $0.phase == .working }.count }

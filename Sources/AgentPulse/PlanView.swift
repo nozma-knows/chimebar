@@ -140,7 +140,19 @@ struct PlanView: View {
                 BillingView(controller: controller, plan: plan).id(controller.collectorAccess?.deviceID)
             } else {
                 if state != nil || !controller.signedIn { ProHeader() }
-                if canBuy {
+                if previewAction == nil, plan?.storeOnly == true, state != .owner {
+                    VStack(spacing: 12) {
+                        if state == .pro {
+                            Text(plan?.ending == true ? "Pro access ends on \(date)." : "Pro is active through the Mac App Store.")
+                            Link("Manage Subscription", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
+                        } else {
+                            Text("Local monitoring is free. To sync your machines, subscribe in the Mac App Store edition using this Chimebar account.")
+                                .fixedSize(horizontal: false, vertical: true)
+                            Link("View Chimebar on the Mac App Store", destination: URL(string: "https://apps.apple.com/app/id6855179488")!)
+                        }
+                        Button("Refresh Plan", action: controller.checkDevices).buttonStyle(PulseAction())
+                    }
+                } else if canBuy {
                     offer
                 } else if state == nil && !controller.signedIn {
                     Text("Monitoring this Mac is free. Sign in to see your sync options.").foregroundStyle(.secondary)

@@ -1,67 +1,109 @@
 import SwiftUI
 import PulseCore
 
-/// No live titles, network requests or navigation in the interactive example.
+/// Example activity never enters the monitor, relay or alert pipeline.
+enum GuideExample: CaseIterable {
+    case running, input, completed, cleared
+
+    var action: String {
+        switch self {
+        case .running: "Simulate an input request"
+        case .input: "Finish the example task"
+        case .completed: "Mark the example as seen"
+        case .cleared: "Run the example again"
+        }
+    }
+
+    var next: Self {
+        switch self {
+        case .running: .input
+        case .input: .completed
+        case .completed: .cleared
+        case .cleared: .running
+        }
+    }
+
+    var snapshot: Snapshot {
+        var result = Snapshot.examples()
+        result.rows.removeAll { $0.source == .codex || $0.phase == .completed }
+        result.rows[0].phase = self == .running ? .working : self == .input ? .input : .completed
+        if self == .cleared { result.rows.removeFirst() }
+        return result
+    }
+}
+
 struct SetupPreview: View {
-    @State private var expanded = true
+    let snapshot: Snapshot
+    let loading: Bool
+    @State private var example = GuideExample.running
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let sample: Snapshot = {
-        var snapshot = Snapshot.examples()
-        snapshot.rows.removeAll { $0.source == .codex }
-        return snapshot
-    }()
+    private var live: Bool { !snapshot.rows.isEmpty }
+    private var activity: Snapshot { live ? snapshot : example.snapshot }
+
+    private func counter(_ symbol: String?, _ value: Int, _ title: String, _ color: Color) -> some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 7) {
+                if let symbol { Image(systemName: symbol).foregroundStyle(color) }
+                else { AgentMark().frame(width: 18, height: 16).foregroundStyle(color) }
+                Text(String(value)).monospacedDigit().contentTransition(.numericText())
+            }.font(.system(size: 17, weight: .semibold))
+            Text(title).font(.callout).foregroundStyle(Color.soft)
+        }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
+    }
 
     var body: some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) { expanded.toggle() }
-        } label: {
+        let sample = activity
+        VStack(spacing: 16) {
             ZStack {
                 BrandBackdrop()
-                VStack(spacing: 11) {
-                    HStack(spacing: 8) {
+                VStack(spacing: 12) {
+                    HStack(spacing: 7) {
                         PulseMark(onDarkSurface: true)
-                        if expanded {
-                            Text("Chimebar").font(.headline)
-                            Spacer()
-                            Text("EXAMPLE").font(.system(size: 9, weight: .bold)).tracking(0.5)
-                                .foregroundStyle(Color.mintPulse)
-                        } else {
-                            Text("\(sample.running)")
-                            Image(systemName: "hand.raised.fill").foregroundStyle(Color.amberPulse)
-                            Text("\(sample.input)")
-                            Image(systemName: "checkmark").foregroundStyle(Color.mintPulse)
-                            Text("\(sample.completed)")
-                        }
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(Color.soft)
+                        Text("Chimebar").font(.headline)
+                        Spacer()
+                        Text(live ? "LIVE" : "EXAMPLE")
+                            .font(.system(size: 10, weight: .bold)).tracking(0.7)
+                            .foregroundStyle(Color.mintPulse)
                     }
-                    if expanded {
-                        Divider()
-                        ForEach(sample.rows) { row in
-                            HStack(spacing: 8) {
-                                Badge(source: row.source).scaleEffect(0.82).frame(width: 28, height: 28)
-                                Text(row.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                Spacer()
-                                Text(row.label).font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(row.phase == .input ? Color.amberPulse :
-                                                        row.phase == .working ? .mintPulse : .soft)
-                            }
+                    HStack(spacing: 0) {
+                        counter(nil, sample.running, "Running", .mintPulse)
+                        counter("hand.raised.fill", sample.input, "Needs input", .amberPulse)
+                        counter("checkmark", sample.completed, "Completed", .mintPulse)
+                    }.padding(.vertical, 4)
+                    Divider().overlay(.white.opacity(0.15))
+                    ForEach(sample.rows.prefix(3)) { row in
+                        HStack(spacing: 8) {
+                            Badge(source: row.source).scaleEffect(0.8).frame(width: 25, height: 24)
+                            Text(row.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(row.label).font(.system(size: 11, weight: .semibold)).fixedSize()
+                                .foregroundStyle(row.phase.group == .attention ? Color.amberPulse :
+                                                    row.phase == .working ? .mintPulse : .soft)
                         }
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, expanded ? 14 : 9)
-                .frame(width: expanded ? 344 : 180)
+                .padding(17).frame(width: 372)
                 .background(Color.pulseInk.opacity(0.96), in: RoundedRectangle(cornerRadius: 19))
                 .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(.white.opacity(0.19)))
                 .shadow(color: .black.opacity(0.38), radius: 12, y: 7)
                 .foregroundStyle(.white)
             }
-            .frame(height: 216)
+            .frame(height: 266)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contentShape(Rectangle())
+            if live {
+                Text(snapshot.rows.count > 3 ? "Showing 3 of \(snapshot.rows.count) sessions. Open the dashboard to see them all." :
+                        "Your sessions are ready. Open the dashboard to jump back in.")
+                    .foregroundStyle(Color.pulseAccent).frame(height: 29)
+            } else if loading {
+                Text("Checking this Mac…").foregroundStyle(.secondary).frame(height: 29)
+            } else {
+                Button {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) { example = example.next }
+                } label: {
+                    Label(example.action, systemImage: example == .cleared ? "arrow.clockwise" : "play.fill")
+                }.buttonStyle(PulseAction())
+            }
         }
-        .buttonStyle(PressFeedback()).clickable()
-        .help(expanded ? "Collapse the example" : "Expand the example")
-        .accessibilityLabel(expanded ? "Collapse example dashboard" : "Expand example dashboard")
     }
 }
 

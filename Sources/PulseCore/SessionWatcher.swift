@@ -13,26 +13,27 @@ public final class SessionWatcher {
     private var lastDelivery = ContinuousClock.now - .seconds(1)
     private let changed: (Set<Source>) -> Void
 
-    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                changed: @escaping (Set<Source>) -> Void) {
-        self.changed = changed
+    public convenience init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                            changed: @escaping (Set<Source>) -> Void) {
         #if APP_STORE
-        claudeSessions = StoreSources.directory(.claude)
+        self.init(directory: StoreSources.directory, changed: changed)
         #else
-        claudeSessions = home.appendingPathComponent(".claude/sessions")
+        self.init(directory: { home.appendingPathComponent(StoreSources.folder($0)) }, changed: changed)
         #endif
+    }
+
+    // Tests supply isolated provider folders without reading real user bookmarks.
+    init(directory: (Source) -> URL?, changed: @escaping (Set<Source>) -> Void) {
+        self.changed = changed
+        claudeSessions = directory(.claude)
         var paths: [String: Source] = [:]
-        for (folder, source, names) in [
-            (".t3/userdata", Source.t3, ["statev2.sqlite"]),
-            (".codex", .codex, ["state_5.sqlite", "thread_history_1.sqlite"]),
-            (".claude/sessions", .claude, []),
-            (HookEvent.folder, .cursor, [])
+        for (source, names) in [
+            (Source.t3, ["statev2.sqlite"]),
+            (.codex, ["state_5.sqlite", "thread_history_1.sqlite"]),
+            (.claude, []),
+            (.cursor, [])
         ] {
-            #if APP_STORE
-            guard let dir = StoreSources.directory(source) else { continue }
-            #else
-            let dir = home.appendingPathComponent(folder)
-            #endif
+            guard let dir = directory(source) else { continue }
             paths[dir.path] = source
             for name in names {
                 for suffix in ["", "-wal"] { paths[dir.appendingPathComponent(name + suffix).path] = source }

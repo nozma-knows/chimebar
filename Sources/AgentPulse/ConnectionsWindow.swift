@@ -137,8 +137,11 @@ struct ConnectionsView: View {
     @State private var error = ""
     @State private var confirm: String?
     @Binding var editingMachine: Bool
+    private let onOpened: (Session) -> Void
 
-    init(model: Connections, row: Session?, machines: Bool, host: UUID?, editing: Binding<Bool>) {
+    init(model: Connections, row: Session?, machines: Bool, host: UUID?, editing: Binding<Bool>,
+         onOpened: @escaping (Session) -> Void = { _ in }) {
+        self.onOpened = onOpened
         _editingMachine = editing
         self.model = model
         self.row = row
@@ -218,8 +221,9 @@ struct ConnectionsView: View {
             }
     }
 
-    private func open(_ url: URL?) {
+    private func open(_ url: URL?, session: Session? = nil) {
         if let url, NSWorkspace.shared.open(url) {
+            if let session { onOpened(session) }
             error = ""
         } else {
             error = "Couldn’t open the destination. Check that the app is installed."
@@ -242,7 +246,9 @@ struct ConnectionsView: View {
                 [file], withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app"),
                 configuration: .init()
             ) { _, failure in
-                if failure != nil {
+                if failure == nil, let row {
+                    DispatchQueue.main.async { onOpened(row) }
+                } else if failure != nil {
                     try? FileManager.default.removeItem(at: file)
                     DispatchQueue.main.async { error = "Terminal couldn’t open. Copy the command instead." }
                 }
@@ -268,7 +274,7 @@ struct ConnectionsView: View {
         title = ""
         share = false
         error = ""
-        if bind { open(link.url) } else { tab = .chats }
+        if bind { open(link.url, session: row) } else { tab = .chats }
     }
 
     private func addLink(bind: Bool) -> some View {
@@ -448,7 +454,7 @@ struct ConnectionsView: View {
                 Text("Only a process ID is available. Choose the session in Claude Code.")
             } else {
                 if let url = model.saved.bindings[row.id].flatMap({ id in model.saved.links.first { $0.id == id }?.url }) ?? row.webLink {
-                    Button("Open linked conversation") { open(url) }
+                    Button("Open linked conversation") { open(url, session: row) }
                 }
                 Text("Run /remote-control in the original Claude Code session. Paste its private link to open it now and save it for next time.")
                 addLink(bind: true)
@@ -503,7 +509,7 @@ struct ConnectionsView: View {
                 }.buttonStyle(PulseAction())
             }
         } else if let url = row.webLink {
-            Button("Open thread in browser") { open(url) }
+            Button("Open thread in browser") { open(url, session: row) }
         } else {
             Text("No T3 link received. Update Chimebar on the host and check T3 Connect.")
         }

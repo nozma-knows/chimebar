@@ -46,7 +46,7 @@ struct CapsuleView: View {
         .help("Drag to move · Click to open · Right-click for options")
         .onHover { hovered = $0 }
         .animation(.easeOut(duration: 0.1), value: hovered)
-        .accessibilityLabel("\(model.snapshot.running) running, \(model.snapshot.input) need input, \(model.snapshot.completed) completed in the last 15 minutes")
+        .accessibilityLabel("\(model.snapshot.running) running, \(model.snapshot.input) need input, \(model.snapshot.completed) unseen completions")
     }
 }
 
@@ -383,18 +383,20 @@ struct Dashboard: View {
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: snapshot.issues.isEmpty ? "moon.zzz" : "antenna.radiowaves.left.and.right.slash")
-                .foregroundStyle(snapshot.issues.isEmpty ? Color.mintPulse : Color.amberPulse).font(.system(size: 21))
+            Image(systemName: snapshot.actionableIssues.isEmpty ? "moon.zzz" : "antenna.radiowaves.left.and.right.slash")
+                .foregroundStyle(snapshot.actionableIssues.isEmpty ? Color.mintPulse : Color.amberPulse).font(.system(size: 21))
             Text(model.loading ? "Checking sessions…" : snapshot.readySources == 0 ? "No agents connected" : "No recent activity")
                 .font(.system(size: 14, weight: .medium))
             if !model.loading {
                 Text(snapshot.readySources == 0
-                     ? "Check your sources or connect an agent in Settings."
+                     ? "Connect a tool or try a sample task."
                      : model.menuOnly ? "Start a task and look for the count in your menu bar." : "The pill appears when an agent starts work.")
                     .font(.system(size: 12)).foregroundStyle(Color.soft)
                 if !model.demo {
-                    Button("Check sources…") { model.showSources() }
-                        .buttonStyle(PressFeedback()).clickable().foregroundStyle(Color.mintPulse)
+                    HStack(spacing: 18) {
+                        Button(snapshot.readySources == 0 ? "Connect agents…" : "Check sources…") { model.showSources() }
+                        Button("Try example") { model.showWelcome() }
+                    }.buttonStyle(PressFeedback()).clickable().foregroundStyle(Color.mintPulse)
                 }
             }
         }.frame(maxWidth: .infinity).frame(height: 136)
@@ -422,16 +424,16 @@ struct Dashboard: View {
                     Text("DEMO").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.mintPulse)
                         .padding(.horizontal, 6).padding(.vertical, 3).background(Color.mintPulse.opacity(0.11), in: Capsule())
                 } else {
-                    Circle().fill(snapshot.issues.isEmpty ? Color.mintPulse : .amberPulse).frame(width: 6, height: 6)
+                    Circle().fill(snapshot.actionableIssues.isEmpty ? Color.mintPulse : .amberPulse).frame(width: 6, height: 6)
                 }
                 if model.pendingDevices > 0 {
                     Button("Review device request…") { model.showAccount() }
                         .buttonStyle(PressFeedback()).clickable().foregroundStyle(Color.amberPulse)
                 } else if !model.demo && model.message == nil {
                     Button(footer) {
-                        if snapshot.issues.isEmpty { model.showMachines() } else { model.showSources() }
+                        if showsSourceStatus { model.showSources() } else { model.showMachines() }
                     }.buttonStyle(PressFeedback()).clickable().lineLimit(1)
-                        .help(snapshot.issues.isEmpty ? "Manage machines" : "Check sources")
+                        .help(showsSourceStatus ? "Check sources" : "Manage machines")
                 } else { Text(model.message ?? footer).lineLimit(1) }
                 Spacer()
                 if !model.demo {
@@ -454,13 +456,19 @@ struct Dashboard: View {
         .foregroundStyle(.white)
     }
 
+    private var showsSourceStatus: Bool {
+        !snapshot.actionableIssues.isEmpty || (model.syncSummary == nil && snapshot.readySources == 0)
+    }
+
     var footer: String {
         if model.demo { return "Example data only" }
         if model.loading { return "Refreshing…" }
-        if let issue = Source.allCases.first(where: { snapshot.issues[$0] != nil }) {
-            return "\(issue.rawValue) · \(snapshot.issues[issue]!)"
+        if let issue = Source.allCases.first(where: { snapshot.actionableIssues[$0] != nil }) {
+            return "\(issue.rawValue) · \(snapshot.actionableIssues[issue]!)"
         }
         if let summary = model.syncSummary { return summary }
+        if snapshot.readySources == 0 { return "Set up a source" }
+        if snapshot.projects == 0 { return "Monitoring this Mac" }
         return "Local monitoring active  ·  \(snapshot.projects) T3 project\(snapshot.projects == 1 ? "" : "s")"
     }
 }

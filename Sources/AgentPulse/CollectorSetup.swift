@@ -51,6 +51,12 @@ final class CollectorSetupModel: ObservableObject {
         report = nil
     }
 
+    static func destination(_ input: String) -> String? {
+        var target = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if target.hasPrefix("ssh ") { target = String(target.dropFirst(4)).trimmingCharacters(in: .whitespaces) }
+        return CollectorBundle.validTarget(target) ? target : nil
+    }
+
     func start(_ action: CollectorAction, controller: Controller) {
         guard busy == nil, let bundle, let account, account.deviceID == controller.collectorAccess?.deviceID else { return }
         if action == .pair && account.needsServiceMigration {
@@ -58,8 +64,8 @@ final class CollectorSetupModel: ObservableObject {
             return
         }
         if action == .check {
-            host = host.trimmingCharacters(in: .whitespacesAndNewlines)
-            if host.hasPrefix("ssh ") { host = String(host.dropFirst(4)) }
+            guard let target = Self.destination(host) else { return }
+            host = target
         } else {
             guard let report, report.accountHash == nil || report.accountHash == account.collectorAccountHash else { return }
         }
@@ -156,6 +162,7 @@ final class CollectorSetupModel: ObservableObject {
         case "modified", "unsafe": return "Unexpected files, links or permissions found. Review ~/.agentpulse on this host. No replacement was attempted."
         case "busy": return "An older or foreground collector is running. Stop it in its original terminal before continuing."
         case "pairing": return "Pairing failed or expired. Check the workspace and sign in again using the same account."
+        case "hooks": return "Couldn’t update agent settings. Check this Linux user’s hook files and permissions, then check again."
         case "archive": return "The transfer failed verification. Check the connection and retry."
         case "changed": return "The paired device changed. Check the destination again."
         default: return "Couldn’t complete the request. Check Linux, Bash, Node.js and your workspace permissions, then check the connection again."
@@ -242,14 +249,14 @@ struct CollectorSetup: View {
 
     private var destination: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Choose a trusted host").font(.headline)
+            Text("Choose a trusted host or paste your SSH command").font(.headline)
             HStack {
                 ConnectionField(icon: "terminal", focused: editing) {
-                    TextField("SSH alias or user@host", text: $model.host).focused($editing).autocorrectionDisabled()
+                    TextField("SSH alias, user@host or ssh workspace.coder", text: $model.host).focused($editing).autocorrectionDisabled()
                 }.onTapGesture { editing = true }
                 Button("Check Connection") { run(.check) }
                     .buttonStyle(PulseAction(primary: true))
-                    .disabled(!CollectorBundle.validTarget(model.host.hasPrefix("ssh ") ? String(model.host.dropFirst(4)) : model.host))
+                    .disabled(CollectorSetupModel.destination(model.host) == nil)
             }
             Text("Use the same Linux user as your agents. For Coder, enter workspace.coder on a Mac with Coder SSH configured. Checking runs a diagnostic and may wake the workspace. Installation requires confirmation.")
                 .foregroundStyle(.secondary)
@@ -325,6 +332,39 @@ struct CollectorSetup: View {
                 Spacer()
                 Button("Remove…", role: .destructive) { confirm = .remove }
             }.disabled(model.busy != nil)
+            if report.device != nil {
+                Divider()
+                workspaceAgents(report).disabled(model.busy != nil)
+            }
+        }
+    }
+
+    private func workspaceAgents(_ report: CollectorReport) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Agents on this VM").font(.headline)
+                Spacer()
+                Button(report.hooks == nil ? "Check Agents" : "Check Agents Again") { run(.agents) }
+            }
+            Text("T3 Code, Claude Code and Codex are automatic. Check for Cursor, Gemini CLI, OpenCode and Copilot CLI.")
+                .font(.callout).foregroundStyle(.secondary)
+            if let hooks = report.hooks {
+                ForEach(WorkspaceAgent.allCases, id: \.self) { agent in
+                    let state = hooks[agent.rawValue]
+                    let connected = state == "connected"
+                    HStack {
+                        Text(agent.source.rawValue).fontWeight(.medium)
+                        Spacer()
+                        Text(connected ? "Hook installed" : state == "available" ? "Detected" :
+                                state == "missing" ? "Not detected" : "Check settings")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Button(connected ? "Disconnect…" : "Connect…") {
+                            confirm = .hook(agent, connect: !connected)
+                        }.disabled(!["connected", "available", "missing"].contains(state ?? ""))
+                    }
+                }
+                Text("After a change, restart the tool and start a task.").font(.callout).foregroundStyle(.secondary)
+            }
         }
     }
 

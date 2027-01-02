@@ -134,7 +134,7 @@ final class PreferencesTests: XCTestCase {
     @MainActor
     func testOptionalAgentsFitSettings() throws {
         _ = NSApplication.shared
-        let view = NSHostingView(rootView: IntegrationSettings(controller: Controller())
+        let view = NSHostingView(rootView: IntegrationSettings(controller: Controller(), discovery: AgentDiscovery())
             .padding(22).frame(width: 553).background(.background))
         XCTAssertEqual(view.fittingSize.width, 553)
         XCTAssertLessThan(view.fittingSize.height, 428)
@@ -165,6 +165,32 @@ final class PreferencesTests: XCTestCase {
         defaults.removeObject(forKey: "menuOnly")
         FirstRun.dismiss(in: defaults)
         XCTAssertFalse(FirstRun.shouldShow(in: defaults, paired: false))
+    }
+
+    func testThreeStepGuideAndInteractiveExample() {
+        XCTAssertEqual(GuideStep.allCases, [.welcome, .sources, .preferences])
+        XCTAssertEqual(GuideStep.preferences.forward, "Open Dashboard")
+        var example = GuideExample.running
+        for counts in [[2,0,0], [1,1,0], [1,0,1], [1,0,0]] {
+            let snapshot = example.snapshot
+            XCTAssertEqual([snapshot.running, snapshot.input, snapshot.completed], counts)
+            example = example.next
+        }
+        XCTAssertEqual(example, .running)
+    }
+
+    func testOneToolDoesNotWarnAboutUnusedSources() {
+        var snapshot = Snapshot()
+        snapshot.issues = [.t3: "No index", .claude: "No CLI"]
+        snapshot.unconfiguredSources = [.t3, .claude]
+        XCTAssertEqual(snapshot.readySources, 1)
+        XCTAssertTrue(snapshot.actionableIssues.isEmpty)
+        XCTAssertEqual(SourceHealth(.claude, snapshot: snapshot, loading: false).label, "Not detected")
+        snapshot.issues[.codex] = "Database unavailable"
+        XCTAssertEqual(snapshot.actionableIssues, [.codex: "Database unavailable"])
+        XCTAssertEqual(snapshot.readySources, 0)
+        snapshot.installedIntegrations = [.cursor]
+        XCTAssertEqual(SetupStatus(snapshot: snapshot, loading: false), .ready(1))
     }
 
     func testSourceHealthDistinguishesUnavailableFromIdle() {

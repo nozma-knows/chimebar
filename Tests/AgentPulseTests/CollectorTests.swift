@@ -31,8 +31,9 @@ final class CollectorTests: XCTestCase {
         model.host = "development.coder"
         for page in ["connect", "status", "code", "approve"] {
             if page == "status" {
-                let line = #"AP7 report {"node":"22.23.3","newest":"0.4.0","active":"0.4.0","device":"c81ab59a-1d25-4927-8587-111111111111","managed":true,"startup":true,"via":"coder","running":true,"foreground":false,"connected":true,"summary":"T3 Code: 2 projects · Total sessions: 3"}"#
+                let line = #"AP7 report {"node":"22.23.3","newest":"0.4.0","active":"0.4.0","device":"c81ab59a-1d25-4927-8587-111111111111","managed":true,"startup":true,"via":"coder","running":true,"foreground":false,"connected":true,"summary":"T3 Code: 2 projects · Total sessions: 3","hooks":{"cursor":"available","gemini":"connected","opencode":"missing","copilot":"conflict"}}"#
                 model.receive(try XCTUnwrap(CollectorEvent.parse(line)))
+                XCTAssertEqual(model.report?.hooks?["gemini"], "connected")
                 XCTAssertEqual(model.report?.startupLabel, "On · Coder startup")
             } else if page == "code" {
                 model.busy = .pair
@@ -79,6 +80,24 @@ final class CollectorTests: XCTestCase {
         XCTAssertNil(CollectorEvent.parse("AP7 approve bad"))
         XCTAssertNil(CollectorEvent.parse("shell banner"))
         guard case .failure("invalid") = CollectorEvent.parse("AP7 report {}") else { return XCTFail() }
+    }
+
+    @MainActor
+    func testPasteSSHAndManageOptionalAgents() {
+        XCTAssertEqual(CollectorSetupModel.destination(" ssh  dev.coder\n"), "dev.coder")
+        XCTAssertEqual(CollectorSetupModel.destination(" user@host "), "user@host")
+        XCTAssertNil(CollectorSetupModel.destination("ssh -L 2222 user@host"))
+        XCTAssertNil(CollectorSetupModel.destination("ssh host\npwd"))
+        XCTAssertEqual(Set(WorkspaceAgent.allCases.map(\.source)), Set(Source.integrations))
+        XCTAssertFalse(CollectorAction.check.sendsArchive)
+        XCTAssertTrue(CollectorAction.agents.sendsArchive)
+        for tool in WorkspaceAgent.allCases {
+            let connect = CollectorAction.hook(tool, connect: true)
+            let disconnect = CollectorAction.hook(tool, connect: false)
+            XCTAssertTrue(connect.sendsArchive && disconnect.sendsArchive)
+            XCTAssertEqual(connect.command, "connect-" + tool.rawValue)
+            XCTAssertEqual(disconnect.command, "disconnect-" + tool.rawValue)
+        }
     }
 
     @MainActor

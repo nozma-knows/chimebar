@@ -22,7 +22,7 @@ struct ClaudeEntry: Decodable {
 
 struct ClaudeReader {
     private var known: [String: Session] = [:]
-    private var cli: String? {
+    fileprivate var cli: String? {
         [Local.home.path + "/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }
@@ -102,6 +102,7 @@ public actor Monitor {
     private var activity = Activity()
     private var rows: [Source: [Session]] = [:]
     private var issues: [Source: String] = [:]
+    private var configured: Set<Source> = []
     private var projects = 0
     private var nativeIDs: Set<String> = []
 
@@ -161,7 +162,27 @@ public actor Monitor {
         }
         var result = activity.merge(rows.values.flatMap { $0 }, nativeIDs: nativeIDs, issues: issues, now: now)
         result.0.projects = projects
+        for source in Source.builtIn where selected.contains(source) {
+            #if APP_STORE
+            if StoreSources.hasGrant(source) { configured.insert(source) }
+            else { configured.remove(source) }
+            #else
+            // A previously readable source disappearing mid-session is an outage.
+            if !configured.contains(source) {
+                let detected: Bool
+                switch source {
+                case .t3: detected = FileManager.default.fileExists(atPath: Local.home.path + "/.t3/userdata/statev2.sqlite")
+                case .codex: detected = FileManager.default.fileExists(atPath: Local.home.path + "/.codex/state_5.sqlite")
+                case .claude: detected = claude.cli != nil
+                default: detected = false
+                }
+                if detected || issues[source] == nil { configured.insert(source) }
+            }
+            #endif
+        }
+        result.0.unconfiguredSources = Set(Source.builtIn).subtracting(configured).intersection(issues.keys)
         #if APP_STORE
+        result.0.eventFolderConnected = StoreSources.directory(.cursor) != nil
         result.0.installedIntegrations = Set(result.0.rows.map(\.source).filter(\.isIntegration))
         #else
         result.0.installedIntegrations = IntegrationSetup.installed

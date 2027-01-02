@@ -78,7 +78,7 @@ final class HookTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let signal = expectation(description: "integration events")
         signal.assertForOverFulfill = false
-        let watcher = SessionWatcher(home: home) { sources in
+        let watcher = SessionWatcher(directory: { home.appendingPathComponent(StoreSources.folder($0)) }) { sources in
             if !sources.isDisjoint(with: Source.integrations) { signal.fulfill() }
         }
         try Data("{}".utf8).write(to: dir.appendingPathComponent("test.json"), options: .atomic)

@@ -7,6 +7,9 @@ public struct AccountPlan: Decodable, Equatable, Sendable {
     public let state: State
     public let sandbox: Bool
     public let portal: Bool
+    #if !APP_STORE
+    public var storeOnly: Bool? = nil
+    #endif
     public let until: Double?
     public let ending: Bool?
     public let interval: String?

@@ -14,6 +14,7 @@ let package = Package(
         .target(name: "PulseCore", swiftSettings: settings, linkerSettings: [.linkedLibrary("sqlite3")]),
         .executableTarget(name: "AgentPulse", dependencies: store ? ["PulseCore"] : ["PulseCore", "Sparkle"], swiftSettings: settings),
         .testTarget(name: "PulseCoreTests", dependencies: ["PulseCore"]),
-        .testTarget(name: "AgentPulseTests", dependencies: ["AgentPulse", "PulseCore"])
+        store ? .testTarget(name: "StoreTests", dependencies: ["AgentPulse", "PulseCore"])
+              : .testTarget(name: "AgentPulseTests", dependencies: ["AgentPulse", "PulseCore"])
     ]
 )

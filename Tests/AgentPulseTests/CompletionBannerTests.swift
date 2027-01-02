@@ -203,6 +203,8 @@ extension CompletionBannerTests {
             XCTAssertFalse(controller.pinned)
         }
         XCTAssertEqual(opened.count, 3)
+        XCTAssertEqual(controller.snapshot.completed, 0)
+        XCTAssertEqual(controller.snapshot.rows.count, 4, "Only the completed result should disappear")
         XCTAssertFalse(NotificationTargets(defaults: prefs).contains(tokens[0]))
     }
 
@@ -230,5 +232,91 @@ extension CompletionBannerTests {
         for value in [row.name, row.key, try XCTUnwrap(row.deviceID?.uuidString)] {
             XCTAssertFalse(String(decoding: data, as: UTF8.self).contains(value))
         }
+    }
+}
+
+extension CompletionBannerTests {
+    func testReviewedFinishStaysHiddenOnlyForThatRunAndViewer() throws {
+        let suite = "test.reviewed." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let now = Date()
+        let row = Session(.t3, "private-session", run: "private-turn", project: "secret", name: "private title",
+                          phase: .completed, updated: now)
+        var peer = Session(.t3, row.key, project: row.project, name: row.name, phase: .completed, updated: now)
+        peer.deviceID = UUID()
+        var raw = Snapshot()
+        raw.rows = [row, peer]
+        var reviewed = ReviewedCompletions(defaults: prefs, now: now)
+        reviewed.mark([row], scope: "one")
+        XCTAssertEqual(reviewed.visible(raw, scope: "one").rows, [peer])
+        XCTAssertEqual(raw.completed, 2, "The snapshot sent to other machines remains intact")
+        reviewed.mark([peer], scope: "one")
+        var relaunched = ReviewedCompletions(defaults: prefs, now: now + 3)
+        XCTAssertTrue(relaunched.visible(raw, scope: "one", now: now + 4).rows.isEmpty)
+        XCTAssertEqual(relaunched.visible(raw, scope: "two", now: now + 5).rows, [peer])
+        let data = try XCTUnwrap(prefs.dictionary(forKey: "reviewedCompletions.v1"))
+        for value in [row.key, row.run!, row.name, row.project, peer.deviceID!.uuidString] {
+            XCTAssertFalse(data.description.contains(value))
+        }
+        raw.rows[0].phase = .input
+        raw.rows[1].phase = .working
+        XCTAssertEqual(relaunched.visible(raw, scope: "one").rows, raw.rows)
+        raw.rows[0] = Session(.t3, row.key, run: "new", project: row.project, name: row.name,
+                              phase: .completed, updated: now)
+        peer.updated = now + 20
+        raw.rows[1] = peer
+        XCTAssertEqual(relaunched.visible(raw, scope: "one", now: now + 21).completed, 2)
+        _ = relaunched.visible(raw, scope: "one", now: now + Activity.recent + 1)
+        XCTAssertEqual(prefs.dictionary(forKey: "reviewedCompletions.v1")?.count, 0)
+    }
+
+    @MainActor
+    func testOpenAndMarkAllOnlyAcknowledgeTheSelectedFinishes() throws {
+        _ = NSApplication.shared
+        let controller = Controller()
+        var sample = Snapshot.examples()
+        let row = Session(.t3, "example", run: "first", project: "Example", name: "One", phase: .completed,
+                          updated: Date(), t3Environment: UUID().uuidString)
+        sample.rows.append(row)
+        controller.snapshot = sample
+        controller.openThreadURL = { _ in true }
+        controller.visit(row)
+        XCTAssertEqual(controller.snapshot.completed, 1)
+        XCTAssertFalse(controller.sections.flatMap(\.rows).contains(row))
+        XCTAssertNotNil(controller.threadMenu(row).item(withTitle: "Mark as Seen"))
+        XCTAssertNil(controller.threadMenu(sample.rows[0]).item(withTitle: "Mark as Seen"))
+        let menu = controller.completionMenu()
+        let clear = try XCTUnwrap(menu.item(withTitle: "Mark All as Seen"))
+        var another = row
+        another.deviceID = UUID()
+        controller.snapshot.rows.append(another)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(clear.action), to: controller, from: clear))
+        XCTAssertEqual(controller.snapshot.completedRows, [another])
+        XCTAssertEqual(controller.snapshot.running, sample.running)
+        XCTAssertEqual(controller.snapshot.input, sample.input)
+        let manual = try XCTUnwrap(controller.threadMenu(another).item(withTitle: "Mark as Seen"))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(manual.action), to: controller, from: manual))
+        XCTAssertTrue(controller.completionMenu().items.isEmpty)
+    }
+
+    func testClearingAfterRelaunchRemovesOnlyTheMatchingBanner() throws {
+        let suite = "test.banners." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        var targets = NotificationTargets(defaults: prefs)
+        var list = Completions()
+        let now = Date()
+        let row = Snapshot.examples(now: now).completedRows[0]
+        var next = row
+        next.updated = now
+        for finish in [row, next] {
+            let item = try XCTUnwrap(list.record(finish, now: now))
+            let request = try XCTUnwrap(CompletionBanners.discreet.request(for: item))
+            targets.register(request, for: finish, scope: "local")
+        }
+        var fresh = NotificationTargets(defaults: prefs)
+        XCTAssertEqual(fresh.removeReviewed([row], scope: "local").count, 1)
+        XCTAssertTrue(fresh.contains(try XCTUnwrap(list.items.first?.id)))
     }
 }

@@ -2,7 +2,7 @@
 
 Monitor T3 Code, Claude Code and Codex from your Mac menu bar. Connect Gemini CLI, OpenCode, Copilot CLI and Cursor (preview) in Settings. See which sessions are working, which need a reply and which just finished. Click a session to reopen it or see the available ways to continue.
 
-**[Download Chimebar for Mac](https://github.com/Milbo-LLC/chimebar/releases/download/v1.1.0/Chimebar-1.1.0.dmg)** · [All releases](https://github.com/Milbo-LLC/chimebar/releases) · [Setup guide](https://chimebar.com/setup.html)
+**[Download Chimebar for Mac](https://github.com/Milbo-LLC/chimebar/releases/download/v1.2.0/Chimebar-1.2.0.dmg)** · [All releases](https://github.com/Milbo-LLC/chimebar/releases) · [Setup guide](https://chimebar.com/setup.html)
 
 Open the signed and notarized disk image, drag Chimebar into Applications and open it from there. Look for the three bars in the menu bar. Requires macOS 14 or later on Apple silicon or Intel.
 
@@ -23,9 +23,9 @@ open -g dist/Chimebar.app
 
 This produces a locally signed universal app. Quit any existing copy before replacing it. Local builds use manual updates. For a preview with sample data, quit the live app and run `open -g dist/Chimebar.app --args --demo`. Demo mode skips account connection, agent discovery, external navigation and alerts.
 
-1. Open one supported agent and start a task. Choose **Check My Apps** to see which sources are available, or **Open Dashboard** to start immediately.
-2. Choose the floating pill or menu bar only. Choose **Use This Mac Only** to skip sign-in. Notifications and launch at login are optional.
-3. Click the menu bar logo to see the dashboard. Right-click for settings. Use **Display** to stack groups such as machine, project and status. The checkmark counts completed sessions over the last 15 minutes.
+1. Open Chimebar. If a session is already visible, choose **Open Dashboard** to jump straight in. Otherwise, try the example. Watch the three counts change as a task runs, requests input and finishes. The example stays in the guide.
+2. Choose **Check My Apps** to review local tools, or **More agents** inside Sources to connect an optional tool. Start a task in any one supported tool. Choose the floating pill or menu bar only. Preview a sound with the play button. To test a banner, turn on an alert, allow notifications and select **Send test**. Local monitoring needs no sign-in.
+3. Click the menu bar logo to see the dashboard. Right-click for settings. Use **Display** to stack groups such as machine, project and status. The checkmark counts unseen completions from the last 15 minutes. Open a completed thread or right-click its row and choose **Mark as Seen** to clear that finish on this Mac. New turns on the same thread still appear.
 4. Click a session to return to it. Support varies by provider. A remote link still requires access to the original workspace.
 
 ## More agents in v1.1
@@ -89,7 +89,9 @@ The app does not query chat message tables. CLI output and session titles can co
 
 ## Add or manage a Linux workspace
 
-With an approved account, open **Manage Machines → Add or Manage VM** on a Mac with working SSH access. Select a destination, check the connection, install the collector and approve it from a trusted Mac. Autostart is optional. See the [collector guide](collector/README.md) for manual setup, removal and Linux requirements.
+Open **Settings → Machines** and sign in to sync. Use **Copy Setup Link** to get Chimebar on another Mac. Sign in there with the same account, compare the codes and approve the request from a trusted Mac. **Set Up Access** configures how to reopen remote sessions separately.
+
+For Linux, choose **Add or Manage VM** in Direct on a Mac with working SSH access. Select a saved host or paste a simple command like `ssh user@host`. Check the connection, install the background helper and pair the workspace. Once approved, use **Check Agents** to add or remove individual optional hooks on that VM. Restart the affected tool. Disconnect hooks before removing the helper if you want to remove both. Autostart is optional. See the [collector guide](collector/README.md) for manual setup, removal and Linux requirements.
 
 The collector can check sources locally with `node chimebar.mjs check`. Cross-machine monitoring needs a paired account. Chimebar sends encrypted activity metadata, including session titles, projects, identifiers and status. The service sees device names, account and connection metadata. Approve only requests you initiated and compare both fingerprints. Keep pairing files and account credentials private.
 

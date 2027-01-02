@@ -5,105 +5,174 @@ import PulseCore
 
 @MainActor final class StorePurchases: ObservableObject {
     static let products = ["com.chimebar.mac.pro.year", "com.chimebar.mac.pro.month"]
-    @Published var offers: [Product] = []
+    struct Offer: Identifiable {
+        let id: String
+        let displayPrice: String
+        var annual: Bool { id.hasSuffix(".year") }
+    }
+    @Published var offers: [Offer] = []
+    private var productsByID: [String: Product] = [:]
     @Published private(set) var offerError: String?
     @Published var busy = false
     @Published var message: String?
     private var listener: Task<Void, Never>?
     private var retry: Task<Void, Never>?
     private var identity: UUID?
-    private var submitting: Set<UInt64> = []
+    private var submitting: [UInt64: Task<Verification, Never>] = [:]
+    private var session = UUID()
+
+    enum Verification: Equatable {
+        case active, inactive, wrongAccount, unverified, unavailable, ignored
+
+        var explanation: String? {
+            switch self {
+            case .active, .ignored: return nil
+            case .inactive: return "This subscription is no longer active."
+            case .wrongAccount: return "Sign in to the original Chimebar account to restore this subscription."
+            case .unverified: return "Apple couldn’t verify the transaction."
+            case .unavailable: return "Couldn’t confirm access yet. Use Restore Purchases to retry."
+            }
+        }
+
+        static func restoreMessage(_ results: [Self]) -> String {
+            if results.contains(.active) { return "Purchases restored. Pro is active." }
+            return results.compactMap(\.explanation).first ?? "No active Chimebar subscription found."
+        }
+    }
 
     func start(_ controller: Controller) {
         listener?.cancel()
         retry?.cancel()
+        session = UUID()
+        busy = false
+        for task in submitting.values { task.cancel() }
+        submitting.removeAll()
         identity = nil
         offerError = nil
         message = nil
         offers = []
+        productsByID = [:]
         guard let account = controller.collectorAccess else { return }
         listener = Task { [weak self, weak controller] in
             for await result in StoreKit.Transaction.updates {
                 guard let self, let controller, !Task.isCancelled else { return }
-                await self.verify(result, controller: controller, account: account)
+                let outcome = await self.verify(result, controller: controller, account: account)
+                if !Task.isCancelled, !self.busy, outcome != .ignored { self.message = outcome.explanation }
             }
         }
         retry = Task { [weak self, weak controller] in
             guard let self, let controller else { return }
+            // StoreKit can redeliver an interrupted purchase through both sequences.
+            var checked: Set<UInt64> = []
             for await result in StoreKit.Transaction.currentEntitlements {
                 guard !Task.isCancelled else { return }
-                await verify(result, controller: controller, account: account)
+                if case .verified(let purchase) = result { checked.insert(purchase.id) }
+                _ = await verify(result, controller: controller, account: account)
+            }
+            for await result in StoreKit.Transaction.unfinished {
+                guard !Task.isCancelled else { return }
+                if case .verified(let purchase) = result, checked.contains(purchase.id) { continue }
+                _ = await verify(result, controller: controller, account: account)
             }
         }
     }
 
     func load() async {
+        let current = session
         offerError = nil
         do {
             let products = try await Product.products(for: Self.products)
-            guard !Task.isCancelled else { return }
-            offers = Self.products.compactMap { id in products.first { $0.id == id && $0.type == .autoRenewable } }
+            guard !Task.isCancelled, session == current else { return }
+            productsByID = Dictionary(uniqueKeysWithValues: products.filter { $0.type == .autoRenewable }.map { ($0.id, $0) })
+            offers = Self.products.compactMap { id in
+                productsByID[id].map { Offer(id: id, displayPrice: $0.displayPrice) }
+            }
             if offers.isEmpty { offerError = "Subscriptions aren’t available in this storefront yet." }
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, session == current else { return }
             offers = []
             offerError = "Couldn’t load App Store prices. Try again."
         }
     }
 
-    func purchase(_ product: Product, controller: Controller) async {
-        guard !busy, let account = controller.collectorAccess else { return }
+    func purchase(_ offer: Offer, controller: Controller) async {
+        guard !busy, controller.plan?.showsStoreOffers == true, let account = controller.collectorAccess,
+              let product = productsByID[offer.id], product.displayPrice == offer.displayPrice else { return }
+        let current = session
         busy = true
-        defer { busy = false }
+        defer { if session == current { busy = false } }
         message = nil
         do {
             let token = try await account.purchaseIdentity()
-            guard controller.collectorAccess?.deviceID == account.deviceID else { return }
+            guard current == session, controller.plan?.showsStoreOffers == true else { return }
             identity = token
-            switch try await product.purchase(options: [.appAccountToken(token)]) {
-            case .success(let result): await verify(result, controller: controller, account: account)
+            let outcome = try await product.purchase(options: [.appAccountToken(token)])
+            guard current == session else { return }
+            switch outcome {
+            case .success(let result):
+                let verification = await verify(result, controller: controller, account: account)
+                if current == session { message = verification.explanation }
             case .pending: message = "Waiting for purchase approval."
             case .userCancelled: break
             @unknown default: message = "Check your subscription in the App Store."
             }
-        } catch { message = "Couldn’t start the purchase. Check your account and try again." }
+        } catch {
+            if current == session { message = "Couldn’t start the purchase. Check your account and try again." }
+        }
     }
 
     func restore(_ controller: Controller) async {
         guard !busy, let account = controller.collectorAccess else { return }
+        let current = session
         busy = true
-        defer { busy = false }
+        message = "Checking your App Store purchases…"
+        defer { if current == session { busy = false } }
         do {
             try await AppStore.sync()
-            message = "No active Chimebar subscription found."
+            var results: [Verification] = []
             for await result in StoreKit.Transaction.currentEntitlements {
-                await verify(result, controller: controller, account: account)
+                guard current == session else { return }
+                results.append(await verify(result, controller: controller, account: account))
             }
+            guard current == session else { return }
+            message = Verification.restoreMessage(results)
             controller.checkDevices()
-        } catch { message = "Couldn’t restore purchases. Check your Apple Account." }
+        } catch {
+            if current == session { message = "Couldn’t restore purchases. Check your Apple Account." }
+        }
     }
 
-    private func verify(_ result: VerificationResult<StoreKit.Transaction>, controller: Controller, account: AccountAccess) async {
-        guard case .verified(let purchase) = result else { message = "Apple couldn’t verify the transaction."; return }
-        guard Self.products.contains(purchase.productID), controller.collectorAccess?.deviceID == account.deviceID,
-              submitting.insert(purchase.id).inserted else { return }
-        defer { submitting.remove(purchase.id) }
-        do {
-            if identity == nil {
-                let value = try await account.purchaseIdentity()
-                guard controller.collectorAccess?.deviceID == account.deviceID else { return }
-                identity = value
-            }
-            guard let identity, purchase.appAccountToken == identity else {
-                message = "Sign in to the original Chimebar account to restore this subscription."
-                return
-            }
-            let plan = try await account.verifyPurchase(purchase.id)
-            guard controller.collectorAccess?.deviceID == account.deviceID else { return }
-            await purchase.finish()
-            message = plan.syncPaused ? "This subscription is no longer active." : nil
-            controller.checkDevices()
-        } catch { message = "Couldn’t confirm access yet. Use Restore Purchases to retry." }
+    private func verify(_ result: VerificationResult<StoreKit.Transaction>, controller: Controller,
+                        account: AccountAccess) async -> Verification {
+        guard case .verified(let purchase) = result else { return .unverified }
+        guard Self.products.contains(purchase.productID), controller.collectorAccess?.deviceID == account.deviceID
+        else { return .ignored }
+        // The purchase sheet, updates and a manual restore can report the same transaction.
+        if let pending = submitting[purchase.id] { return await pending.value }
+        let current = session
+        let task = Task<Verification, Never> {
+            do {
+                guard current == session else { return .ignored }
+                if identity == nil {
+                    let value = try await account.purchaseIdentity()
+                    guard current == session else { return .ignored }
+                    identity = value
+                }
+                guard let identity, purchase.appAccountToken == identity else { return .wrongAccount }
+                let plan = try await account.verifyPurchase(purchase.id)
+                guard current == session else { return .ignored }
+                // Beta and lifetime access do not prove that Apple verified this purchase.
+                guard plan.state == .pro || plan.state == .expired else { return .unavailable }
+                controller.acceptVerifiedPlan(plan)
+                await purchase.finish()
+                return plan.state == .pro ? .active : .inactive
+            } catch { return .unavailable }
+        }
+        submitting[purchase.id] = task
+        let outcome = await task.value
+        guard current == session else { return .ignored }
+        submitting[purchase.id] = nil
+        return outcome
     }
 }
 
@@ -113,11 +182,11 @@ struct PlanView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ProHeader(status: controller.plan?.state == .owner ? "Lifetime" : nil)
-            if controller.signedIn && controller.plan?.state == .owner {
+            if controller.plan?.state == .owner {
                 Text("Your account includes lifetime Pro access. No payment or renewal is required.")
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Manage Machines", action: machines).buttonStyle(PulseAction(primary: true))
-            } else if controller.signedIn {
+            } else if controller.signedIn || controller.plan != nil {
                 StoreOffers(controller: controller, store: controller.storePurchases)
             } else {
                 Text("Local monitoring is free. Sign in to share activity across devices or restore a subscription.")
@@ -138,40 +207,71 @@ private struct StoreOffers: View {
         VStack(alignment: .leading, spacing: 12) {
             if let plan = controller.plan {
                 if plan.showsStoreOffers {
-                    ForEach(store.offers, id: \.id) { product in
-                        HStack {
-                            Text(product.id.hasSuffix(".year") ? "Annual" : "Monthly").fontWeight(.semibold)
-                            Spacer()
-                            Button("Subscribe · " + product.displayPrice + (product.id.hasSuffix(".year") ? " / year" : " / month")) {
-                                Task { await store.purchase(product, controller: controller) }
-                            }.buttonStyle(PulseAction(primary: true))
+                    if !store.offers.isEmpty {
+                        SettingsGroup {
+                            ForEach(store.offers) { offer in
+                                if offer.id != store.offers.first?.id { Divider() }
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(offer.annual ? "Annual" : "Monthly").fontWeight(.semibold)
+                                        Text(offer.annual ? "Billed once a year" : "Billed every month")
+                                            .font(.callout).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(offer.displayPrice).font(.headline).monospacedDigit()
+                                    Button("Subscribe") {
+                                        Task { await store.purchase(offer, controller: controller) }
+                                    }.buttonStyle(PulseAction(primary: offer.annual))
+                                        .accessibilityLabel("Subscribe for \(offer.displayPrice) per \(offer.annual ? "year" : "month")")
+                                }
+                            }
                         }
-                    }
-                    if let error = store.offerError {
-                        Text(error).font(.callout).foregroundStyle(.secondary)
-                    } else if !store.offers.isEmpty {
-                        Text("Your Apple Account is charged at confirmation. Subscriptions renew automatically unless canceled at least 24 hours before the next billing date.")
+                        Text("Apple charges your account at confirmation. Subscriptions renew automatically unless canceled at least 24 hours before renewal. Local monitoring stays free.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else if let error = store.offerError {
+                        HStack {
+                            Text(error).font(.callout).foregroundStyle(.secondary)
+                            Button("Retry") { Task { await store.load() } }.buttonStyle(PulseAction())
+                        }
+                    } else {
+                        ProgressView("Loading App Store prices…").controlSize(.small)
                     }
+                } else if plan.state == .beta {
+                    Text("Sync is included during the free beta. No payment is required.")
                 } else if plan.syncPaused {
                     Text("Sync is paused. Check the account you used to subscribe.")
                 } else {
                     Text("Pro is active. Your approved machines can sync.")
+                    if let date = plan.endDate {
+                        Label(plan.ending == true
+                              ? "Access ends \(date.formatted(date: .long, time: .omitted))"
+                              : "Current period ends \(date.formatted(date: .long, time: .omitted))",
+                              systemImage: "calendar")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } else {
                 Text(controller.planError ?? "Checking your plan…")
                 Button("Refresh", action: controller.checkDevices)
             }
+            if let error = controller.planError, controller.plan != nil {
+                HStack {
+                    Text(error).font(.callout).foregroundStyle(.secondary)
+                    Button("Retry", action: controller.checkDevices).buttonStyle(PulseAction())
+                }
+            }
             if let message = store.message { Text(message).font(.callout).foregroundStyle(.secondary) }
-            HStack {
-                Button("Restore Purchases") { Task { await store.restore(controller) } }.buttonStyle(PulseAction())
-                Link("Manage Subscriptions", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
-                if store.busy { ProgressView().controlSize(.small) }
+            if let plan = controller.plan, plan.state != .beta {
+                HStack {
+                    Button("Restore Purchases") { Task { await store.restore(controller) } }.buttonStyle(PulseAction())
+                    Link("Manage Subscriptions", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
+                    if store.busy { ProgressView().controlSize(.small) }
+                }
             }
         }
         .disabled(store.busy)
         .task(id: controller.plan?.showsStoreOffers) {
-            if controller.plan?.showsStoreOffers == true { await store.load() }
+            if controller.signedIn && controller.plan?.showsStoreOffers == true { await store.load() }
         }
     }
 }

@@ -37,6 +37,25 @@ try {
   assert.equal(command('install', archive).newest, version)
   command('pair', 'invalid-code\n', 'pairing')
   assert.equal(existsSync(join(home, '.agentpulse', 'collector.json')), false)
+  command('agents', archive, 'pairing')
+  const pairing = join(home, '.agentpulse', 'collector.json')
+  const device = '0b49ed5f-b447-4ef8-a33e-3105598104f6'
+  writeFileSync(pairing, JSON.stringify({ device, account: 'local-fixture' }), { mode: 0o600 })
+  command('connect-cursor', archive, 'changed')
+  command('connect-cursor', Buffer.alloc(0), 'archive', device)
+  const inspect = () => command('agents', archive, null, device).hooks
+  assert.equal(existsSync(join(home, '.cursor')), false)
+  const providers = ['cursor', 'gemini', 'opencode', 'copilot']
+  assert.deepEqual(Object.keys(inspect()).sort(), [...providers].sort())
+  assert.equal(existsSync(join(home, '.cursor')), false)
+  for (const key of providers) {
+    assert.equal(command('connect-' + key, archive, null, device).hooks[key], 'connected')
+  }
+  assert.ok(Object.values(inspect()).every(state => state === 'connected'))
+  for (const key of providers) {
+    assert.notEqual(command('disconnect-' + key, archive, null, device).hooks[key], 'connected')
+  }
+  rmSync(pairing)
   const extra = join(target, 'untouched.txt')
   writeFileSync(extra, 'private')
   command('remove', archive, 'modified')
@@ -44,7 +63,7 @@ try {
   rmSync(extra)
   assert.equal(command('remove', archive).managed, false)
   assert.equal(existsSync(target), false)
-  console.log('PASS: isolated Linux collector install, device guard, invalid login and safe removal')
+  console.log('PASS: isolated Linux collector install, device guard, four optional agent hooks, invalid login and safe removal')
 } finally {
   rmSync(home, { recursive: true, force: true })
 }

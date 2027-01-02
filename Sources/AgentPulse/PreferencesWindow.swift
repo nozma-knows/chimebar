@@ -17,12 +17,17 @@ enum FirstRun {
 }
 
 enum GuideStep: Int, CaseIterable {
-    case welcome, sources, preferences, machines, ready
+    case welcome, sources, preferences
 
     var forward: String {
         switch self {
-        case .welcome: return "Check My Apps"
-        case .ready: return "Open Dashboard"
+        case .welcome:
+            #if APP_STORE
+            return "Choose My Apps"
+            #else
+            return "Check My Apps"
+            #endif
+        case .preferences: return "Open Dashboard"
         default: return "Continue"
         }
     }

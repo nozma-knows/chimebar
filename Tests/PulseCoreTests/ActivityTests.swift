@@ -256,7 +256,7 @@ extension ActivityTests {
         _ = await detector.changes(now: now)
         let ready = expectation(description: "Metadata write wakes dashboard")
         var snapshot = Snapshot()
-        let watcher = SessionWatcher(home: home) { sources in
+        let watcher = SessionWatcher(directory: { home.appendingPathComponent(StoreSources.folder($0)) }) { sources in
             XCTAssertEqual(sources, [.t3])
             Task { @MainActor in
                 if let batch = await detector.changes(now: self.now), !batch.isEmpty {
@@ -308,7 +308,7 @@ extension ActivityTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let file = folder.appendingPathComponent("state_5.sqlite-wal")
         var events = 0
-        let watcher = SessionWatcher(home: home) { sources in
+        let watcher = SessionWatcher(directory: { home.appendingPathComponent(StoreSources.folder($0)) }) { sources in
             XCTAssertEqual(sources, [.codex])
             events += 1
         }

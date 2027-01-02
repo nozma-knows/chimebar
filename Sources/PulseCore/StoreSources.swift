@@ -21,6 +21,10 @@ public enum StoreSources {
     private static let lock = NSLock()
     private static var opened: [Source: URL] = [:]
 
+    static func hasGrant(_ source: Source) -> Bool {
+        UserDefaults.standard.data(forKey: key(source)) != nil
+    }
+
     public static func directory(_ source: Source) -> URL? {
         lock.lock()
         defer { lock.unlock() }

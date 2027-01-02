@@ -3,11 +3,47 @@ import Foundation
 import CryptoKit
 import PulseCore
 
-enum CollectorAction: String {
+enum WorkspaceAgent: String, CaseIterable {
+    case cursor, gemini, opencode, copilot
+    var source: Source {
+        switch self {
+        case .cursor: .cursor
+        case .gemini: .gemini
+        case .opencode: .opencode
+        case .copilot: .copilot
+        }
+    }
+}
+
+enum CollectorAction: Equatable {
     case check, install, pair, background, stop, enable, disable, remove
-    var sendsArchive: Bool { self == .install || self == .remove }
+    case agents, hook(WorkspaceAgent, connect: Bool)
+
+    var command: String {
+        switch self {
+        case .check: "check"
+        case .install: "install"
+        case .pair: "pair"
+        case .background: "background"
+        case .stop: "stop"
+        case .enable: "enable"
+        case .disable: "disable"
+        case .remove: "remove"
+        case .agents: "agents"
+        case .hook(let agent, let connect): (connect ? "connect-" : "disconnect-") + agent.rawValue
+        }
+    }
+
+    var sendsArchive: Bool {
+        switch self {
+        case .install, .remove, .agents, .hook: true
+        default: false
+        }
+    }
     var title: String {
         switch self {
+        case .agents: return "Check Agents"
+        case .hook(let agent, let connect): return (connect ? "Connect " : "Disconnect ") + agent.source.rawValue
         case .check: return "Check Connection"
         case .install: return "Install Collector"
         case .pair: return "Pair Workspace"
@@ -20,12 +56,17 @@ enum CollectorAction: String {
     }
     var explanation: String {
         switch self {
+        case .hook(let agent, let connect):
+            let tool = agent.source.rawValue
+            return connect
+                ? "Add a hook to this Linux user’s \(tool) settings. It reports project names, session IDs, timing and status. Restart \(tool) to begin. You can disconnect here later."
+                : "Remove Chimebar’s hook and local event records for \(tool) on this workspace. Restart the tool to apply."
         case .install:
             return "Copy the bundled collector to ~/.agentpulse/releases. If paired, start it and replace any older background process. Existing startup hooks will follow the new version."
         case .enable:
             return "Start monitoring and add reversible blocks to ~/personalize and ~/.bashrc. If Coder skips personalize, monitoring resumes when Bash reads its configuration."
         case .disable: return "Remove the startup hooks. Current monitoring will continue."
-        case .remove: return "Stop monitoring, disable startup and delete this managed version. Keep the pairing and any older manual installations. To revoke access, remove the device in Account & Devices."
+        case .remove: return "Stop monitoring, disable startup and delete this managed version. Keep the pairing, agent hooks and older manual installations. Disconnect optional agents first to remove their hooks. To revoke access, remove the device in Account & Devices."
         default: return ""
         }
     }
@@ -36,6 +77,7 @@ struct CollectorReport: Decodable {
     let managed, startup, running, foreground, connected: Bool
     let newest, active, via, summary, accountHash: String?
     let device: UUID?
+    let hooks: [String: String]?
     var startupLabel: String {
         guard startup else { return "Off" }
         switch via {
@@ -76,7 +118,7 @@ struct CollectorBundle {
         }
         let host = String(target.split(separator: "@").last!)
         let name = (host.hasSuffix(".coder") ? String(host.dropLast(6)) : host)
-        let args = [action.rawValue, manifest.version, manifest.hash, String(name.prefix(48)),
+        let args = [action.command, manifest.version, manifest.hash, String(name.prefix(48)),
                     expectedDevice?.uuidString.lowercased() ?? "unpaired"]
         let start = "command -v node >/dev/null || { echo 'AP7 error node'; exit 1; }; "
             + "exec node --input-type=module -e " + quote(script) + " " + args.map(quote).joined(separator: " ")
