@@ -33,6 +33,47 @@ final class DistributionTests: XCTestCase {
         XCTAssertFalse(Distribution.needsInstall(path: "/Volumes/External/Chimebar.app", readOnly: false))
     }
 
+    func testInstallationCopiesBundleAndNeverReplacesAnExistingCopy() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = root.appendingPathComponent("Disk/Chimebar.app")
+        let target = root.appendingPathComponent("Chimebar.app")
+        try files.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let original = source.appendingPathComponent("binary")
+        let installed = target.appendingPathComponent("binary")
+        try Data([1]).write(to: original)
+        try files.createSymbolicLink(atPath: source.appendingPathComponent("link").path,
+                                     withDestinationPath: "binary")
+
+        try Distribution.install(source, at: target)
+        XCTAssertEqual(try files.destinationOfSymbolicLink(atPath: target.appendingPathComponent("link").path),
+                       "binary")
+        try Data([2]).write(to: original)
+        XCTAssertThrowsError(try Distribution.install(source, at: target)) { error in
+            XCTAssertEqual((error as? POSIXError)?.code, .EEXIST)
+        }
+        XCTAssertEqual(try Data(contentsOf: installed), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: original), Data([2]))
+    }
+
+    func testFailedCopyLeavesNoAppAndDoesNotFollowDestinationSymlink() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.app")
+        let target = root.appendingPathComponent("Chimebar.app")
+        XCTAssertThrowsError(try Distribution.install(source, at: target))
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: root.path), [])
+
+        try files.createDirectory(at: source, withIntermediateDirectories: false)
+        try files.createSymbolicLink(atPath: target.path, withDestinationPath: "missing")
+        XCTAssertThrowsError(try Distribution.install(source, at: target))
+        XCTAssertEqual(try files.destinationOfSymbolicLink(atPath: target.path), "missing")
+        XCTAssertFalse(files.fileExists(atPath: root.appendingPathComponent("missing").path))
+    }
+
     func testSetupAdaptsToFirstSession() {
         var snapshot = Snapshot()
         XCTAssertEqual(SetupStatus(snapshot: snapshot, loading: true), .checking)

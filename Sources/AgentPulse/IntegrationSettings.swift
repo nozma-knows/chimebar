@@ -47,6 +47,19 @@ final class AgentDiscovery: ObservableObject {
     }
 
     func update(_ controller: Controller, _ source: Source? = nil, connect: Bool = false) async {
+        #if CHIMEBAR_DEV
+        if let source {
+            states[source] = connect ? .connected : .available
+        } else if controller.profile == .live {
+            let result = await Task.detached { try? IntegrationSetup.inspect() }.value
+            guard !Task.isCancelled, controller.profile == .live else { return }
+            states = result ?? [:]
+        } else {
+            let state: IntegrationSetup.State = controller.profile == .empty ? .missing : .available
+            states = Dictionary(uniqueKeysWithValues: Source.integrations.map { ($0, state) })
+        }
+        notice = "Dev simulates changes. Your tools and hooks stay untouched."
+        #else
         guard !controller.demo, !busy else { return }
         busy = true
         notice = nil
@@ -68,6 +81,7 @@ final class AgentDiscovery: ObservableObject {
         } catch {
             notice = "Couldn’t update hooks. Check Node.js, file permissions and the agent’s settings."
         }
+        #endif
     }
 }
 #endif

@@ -41,7 +41,11 @@ enum AlertTone: Equatable, Codable {
     }
 
     static var soundsFolder: URL {
+        #if CHIMEBAR_DEV
+        DevProfile.storage.appendingPathComponent("Sounds")
+        #else
         FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Sounds")
+        #endif
     }
 
     func location(in folder: URL, bundle: Bundle = .main) -> URL? {

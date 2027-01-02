@@ -168,6 +168,10 @@ struct PreferencesView: View {
             }
         }
         .frame(width: 728, height: 556)
+        #if CHIMEBAR_DEV
+        .padding(.top, 46)
+        .overlay(alignment: .top) { DevToolbar(controller: controller) }
+        #endif
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: navigation.page, initial: true) { _, page in
             if page == .settings(.alerts) || page == .guide(.preferences) { controller.checkNotificationSettings() }
@@ -201,7 +205,7 @@ struct PreferencesView: View {
         case .preferences:
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    SetupHeading("Make Chimebar yours", "The menu bar is always available. The floating pill hides when idle.")
+                    SetupHeading("Make Chimebar yours", "Choose where to see activity. The menu bar is always available.")
                     DisplayChoice(controller: controller)
                     LoginControl(login: navigation.login)
                     notificationControls
@@ -247,7 +251,11 @@ struct PreferencesView: View {
             }.id(moreAgents)
         }
         #if !APP_STORE
+        #if CHIMEBAR_DEV
+        .task(id: controller.profile) { await discovery.update(controller) }
+        #else
         .task { await discovery.update(controller) }
+        #endif
         #endif
     }
 
@@ -509,6 +517,9 @@ struct PreferencesView: View {
                         .buttonStyle(PulseAction()).disabled(!controller.alerts && controller.bannerMode == .off)
                 }
                 Spacer()
+                #if CHIMEBAR_DEV
+                Text("Dev · Simulated notifications").font(.callout).foregroundStyle(.secondary)
+                #else
                 if controller.notificationAccess?.warning == nil {
                     Button(action: controller.openNotificationSettings) {
                         HStack(spacing: 4) {
@@ -517,10 +528,16 @@ struct PreferencesView: View {
                         }
                     }.buttonStyle(.plain).foregroundStyle(Color.pulseAccent).clickable()
                 }
+                #endif
             }.disabled(controller.requestingAlerts)
         } else if controller.notificationAccess == .unrequested {
+            #if CHIMEBAR_DEV
+            Text("Dev simulates alerts and launch at login. Sound previews play on this Mac.")
+                .font(.callout).foregroundStyle(.secondary)
+            #else
             Text("Preview a sound with ▶. Turn on an alert and choose Allow to send a test.")
                 .font(.callout).foregroundStyle(.secondary)
+            #endif
         }
     }
 
@@ -673,6 +690,7 @@ struct PreferencesView: View {
                     Divider()
                     HStack {
                         Button("Reset Position") { controller.resetPosition() }.buttonStyle(PulseAction())
+                            .disabled(controller.topAnchor != nil || controller.menuOnly)
                         Spacer()
                         Button("Customize Dashboard…") { navigation.window.close(); controller.customizeView() }.buttonStyle(PulseAction())
                     }

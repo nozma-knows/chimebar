@@ -9,6 +9,10 @@ enum Chimebar {
     @MainActor static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        #if CHIMEBAR_DEV
+        do { try DevProfile.prepare() }
+        catch { NSAlert(error: error).runModal(); return }
+        #endif
         let delegate = Controller()
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
@@ -17,6 +21,11 @@ enum Chimebar {
 
 final class FloatingPanel: NSPanel {
     var handlePointer: ((NSEvent) -> Bool)?
+    var anchoredToEdge = false
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        anchoredToEdge ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
@@ -114,6 +123,36 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var availableHeight: CGFloat = 650
     let demo = CommandLine.arguments.contains("--demo")
     private let smoke = CommandLine.arguments.contains("--smoke-test")
+    #if CHIMEBAR_DEV
+    @Published private(set) var profile = DevProfile(rawValue: UserDefaults.standard.string(forKey: DevProfile.key) ?? "") ?? .empty
+    private var generation = 0
+
+    func selectProfile(_ next: DevProfile, persist: Bool = true) {
+        generation += 1
+        pollTask?.cancel()
+        watcher = nil
+        pendingSources.removeAll()
+        pendingStarts.removeAll()
+        pendingForce = false
+        updating = false
+        replaceCompletions(Completions())
+        profile = next
+        if persist { UserDefaults.standard.set(next.rawValue, forKey: DevProfile.key) }
+        local = next.snapshot
+        loading = next == .live
+        displayActivity()
+        if next == .live {
+            connectWatcher()
+            activityChanged([.t3])
+            refresh(force: true)
+        }
+    }
+
+    @objc private func devReset() { DevProfile.reset() }
+    @objc private func devExamples() { selectProfile(.examples); openPinned() }
+    @objc private func devReal() { selectProfile(.live); openPinned() }
+    @objc private func devEmpty() { selectProfile(.empty); showWelcome() }
+    #endif
     private let monitor = Monitor()
     private var status: NSStatusItem!
     private var panel: FloatingPanel!
@@ -127,9 +166,16 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private var closing = false
     var hasFailure: Bool { snapshot.rows.contains { $0.phase == .failed } }
     var hasWait: Bool { snapshot.rows.contains { $0.phase == .waiting || $0.phase == .queued } }
+    var modeLabel: String? {
+        #if CHIMEBAR_DEV
+        "Dev"
+        #else
+        demo ? "Demo" : nil
+        #endif
+    }
     var pillWidth: CGFloat {
         let extraDigits = String(snapshot.running).count + String(snapshot.input).count + String(snapshot.completed).count - 3
-        return 166 + CGFloat(extraDigits * 10) + (demo ? 40 : 0)
+        return 166 + CGFloat(extraDigits * 10) + (modeLabel == nil ? 0 : 40)
             + (hasFailure ? 26 : 0) + (hasWait ? 26 : 0)
     }
     private var showingMenu = false
@@ -141,6 +187,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private var pendingStarts: [Session] = []
     private var pollTask: Task<Void, Never>?
     private var hoverTask: Task<Void, Never>?
+    private var menuRevealTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     @Published private(set) var alerts = UserDefaults.standard.bool(forKey: "alerts")
     @Published private(set) var bannerMode = CompletionBanners.current
@@ -250,29 +297,73 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             notificationAccess = current
         }
     }
-    @Published private(set) var menuOnly = false
-    private var placement: Placement?
+    @Published private(set) var screens: [OverlayDisplay] = []
+    @Published private(set) var overlay = OverlaySettings()
+    private var mountedAnchor: TopAnchor?
+    var display: OverlayDisplay? { overlay.target(in: screens) }
+    var style: OverlayStyle { display.map { overlay.style(on: $0.id) } ?? .docked }
+    var menuOnly: Bool { style == .menu }
+    var housing: TopAnchor? {
+        guard let display else { return nil }
+        #if CHIMEBAR_DEV
+        if simulateNotch { return display.housing ?? .simulation(in: display.frame) }
+        #endif
+        return display.housing
+    }
+    var topAnchor: TopAnchor? {
+        guard style == .docked, let display else { return nil }
+        #if CHIMEBAR_DEV
+        if housing?.simulated == true { return housing }
+        #endif
+        return display.dockAnchor(statusItem: status?.button?.window?.frame)
+    }
+
+    #if CHIMEBAR_DEV
+    @Published private(set) var simulateNotch = false
+    @objc func toggleSimulator() {
+        simulateNotch.toggle()
+        if savesSettings { UserDefaults.standard.set(simulateNotch, forKey: "simulateNotch") }
+        if simulateNotch { chooseStyle(.docked) }
+        else { layout() }
+    }
+    #endif
     private var drag: PanelDrag?
     @Published private(set) var pillOffset = CGSize.zero
     private var savesSettings: Bool { !demo && !smoke }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        #if CHIMEBAR_DEV
+        notificationAccess = alerts || bannerMode != .off ? .allowed(banners: true, sounds: true) : .unrequested
+        #else
         if savesSettings, Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil {
             notificationCenter = .current()
             notificationCenter?.delegate = self
         }
+        #endif
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if savesSettings && Distribution.runningFromImage() {
-            Distribution.showInstallInstructions()
-            NSApp.terminate(nil)
+        #if !APP_STORE && !CHIMEBAR_DEV
+        if savesSettings && Distribution.needsInstall(at: Bundle.main.bundleURL) {
+            Task {
+                await Distribution.offerInstallation()
+                NSApp.terminate(nil)
+            }
             return
         }
+        #endif
         if savesSettings, let bundleID = Bundle.main.bundleIdentifier {
             // A manually installed upgrade can coexist with the old filename.
             if let other = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-                .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }) {
+                .first(where: { app in
+                    // The image copy may still be waiting for this launch to finish.
+                    guard app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                          !app.isTerminated else { return false }
+                    #if !APP_STORE
+                    if let url = app.bundleURL, Distribution.needsInstall(at: url) { return false }
+                    #endif
+                    return true
+                }) {
                 let alert = NSAlert()
                 alert.messageText = "Another copy is running"
                 alert.informativeText = "Quit " + (other.localizedName ?? "the other copy") +
@@ -283,7 +374,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 NSApp.terminate(nil)
                 return
             }
+            #if !CHIMEBAR_DEV
             softwareUpdates.start()
+            #endif
         }
         if savesSettings { reviewed = ReviewedCompletions(defaults: .standard) }
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -307,9 +400,14 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.acceptsMouseMovedEvents = true
         panel.handlePointer = { [weak self] event in self?.handlePointer(event) ?? false }
+        screens = OverlayDisplay.current()
+        // Exercise legacy pill geometry first, then verify the attached layouts.
+        if smoke, let display { overlay.set(.pill, on: display.id) }
         if savesSettings {
-            menuOnly = UserDefaults.standard.bool(forKey: "menuOnly")
-            placement = Placement.restored(UserDefaults.standard.data(forKey: "placement"))
+            overlay = .restored(from: .standard)
+            #if CHIMEBAR_DEV
+            simulateNotch = UserDefaults.standard.bool(forKey: "simulateNotch")
+            #endif
         }
         host = PulseHost(rootView: AnyView(EmptyView()))
         if !smoke { host.onPointer = { [weak self] inside in self?.hover(inside) } }
@@ -319,6 +417,12 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake),
             name: NSWorkspace.didWakeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(reposition),
+            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        if let itemWindow = status.button?.window {
+            NotificationCenter.default.addObserver(self, selector: #selector(reposition),
+                name: NSWindow.didMoveNotification, object: itemWindow)
+        }
         for name in [NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
                      NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(motionChanged(_:)),
@@ -338,9 +442,24 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                     self?.publishActivity()
                     self?.displayActivity()
                 }
+                #if CHIMEBAR_DEV
+                restoreView(paired: false)
+                let previewNotch = CommandLine.arguments.contains("--preview-notch")
+                if previewNotch || CommandLine.arguments.contains("--preview-docked") {
+                    simulateNotch = previewNotch
+                    if let display { overlay.set(.docked, on: display.id) }
+                    selectProfile(.examples, persist: false)
+                } else {
+                    selectProfile(profile)
+                }
+                #else
                 if let credentials = try? PairingFile.read() { beginSync(credentials) }
                 else { restoreView(paired: false) }
+                #endif
                 let args = CommandLine.arguments
+                #if CHIMEBAR_DEV
+                if previewNotch || args.contains("--preview-docked") { return }
+                #endif
                 if args.contains("--account") { showAccount() }
                 else if args.contains("--plan") { showPlan() }
                 else if args.contains("--machines") { showMachines() }
@@ -349,12 +468,16 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 else if args.contains("--welcome") || FirstRun.shouldShow(in: .standard, paired: sync != nil) {
                     showWelcome()
                 }
+                #if !CHIMEBAR_DEV
                 connectWatcher()
                 #if !APP_STORE
                 activityChanged([.t3])
                 #endif
+                #endif
             }
+            #if !CHIMEBAR_DEV
             refresh(force: true)
+            #endif
         }
     }
 
@@ -406,10 +529,15 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc private func didWake() {
+        reposition()
         refresh(force: true)
         if signedIn { checkDevices() }
     }
-    @objc private func reposition() { layout() }
+    @objc private func reposition() {
+        let current = OverlayDisplay.current()
+        if screens != current { screens = current }
+        layout()
+    }
 
     private func connectWatcher() {
         watcher = SessionWatcher { [weak self] sources in self?.activityChanged(sources) }
@@ -451,10 +579,17 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         #if APP_STORE
         refresh(force: false, sources: sources)
         #else
+        #if CHIMEBAR_DEV
+        guard profile == .live else { return }
+        let run = generation
+        #endif
         Task {
             var changed = sources
             if sources.contains(.t3) {
                 if let batch = await starts.changes() {
+                    #if CHIMEBAR_DEV
+                    guard run == generation else { return }
+                    #endif
                     if !batch.isEmpty {
                         if updating { pendingStarts += batch }
                         local.includeStarts(batch)
@@ -470,6 +605,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
 
     func refresh(force: Bool, sources: Set<Source> = Set(Source.allCases)) {
         guard !demo else { return }
+        #if CHIMEBAR_DEV
+        guard profile == .live else { return }
+        let run = generation
+        #endif
         if updating {
             pendingSources.formUnion(sources)
             pendingForce = pendingForce || force
@@ -484,6 +623,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         if force { loading = true }
         Task {
             let (next, changes) = await monitor.read(force: force, sources: sources)
+            #if CHIMEBAR_DEV
+            guard run == generation else { return }
+            #endif
             // A CLI lookup may predate a start observed while it was in flight.
             // Keep that row until the queued re-read verifies it.
             let previous = local
@@ -528,6 +670,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             let now = Date()
             var next = completions
             next.reconcile(snapshot.rows, now: now)
+            #if !CHIMEBAR_DEV
             for event in changes {
                 guard let row = snapshot.rows.first(where: { $0.id == event.id && $0.phase == event.phase }) else { continue }
                 if row.phase == .completed {
@@ -538,6 +681,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                     deliver(NotificationTargets.attention(for: row, tone: attentionTone), for: row)
                 }
             }
+            #endif
             replaceCompletions(next)
         }
         updateStatus()
@@ -646,6 +790,12 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc func showAccount() {
+        #if CHIMEBAR_DEV
+        let alert = NSAlert()
+        alert.messageText = "Chimebar Dev stays local"
+        alert.informativeText = "Account sign-in, pairing and billing are disabled. Use Load Example Data to preview multiple machines."
+        alert.runModal()
+        #else
         DispatchQueue.main.async { [weak self] in
             guard let self, !demo, !smoke else { return }
             if let accountWindow { accountWindow.show(); return }
@@ -664,9 +814,13 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             accountWindow = setup
             setup.show(attachedTo: parent)
         }
+        #endif
     }
 
     @objc func pair() {
+        #if CHIMEBAR_DEV
+        showAccount()
+        #else
         // Let the status menu finish tracking before activating the setup window.
         DispatchQueue.main.async { [weak self] in
             guard let self, sync == nil, !demo, !smoke else { return }
@@ -686,6 +840,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             pairingWindow = setup
             setup.show(attachedTo: parent)
         }
+        #endif
     }
 
     @objc private func disconnect() {
@@ -708,7 +863,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private func updateStatus() {
         updateMotion()
         let a = snapshot.running, b = snapshot.input
-        let title = NSMutableAttributedString(string: demo ? " Demo" : "")
+        let title = NSMutableAttributedString(string: modeLabel.map { " " + $0 } ?? "")
         title.append(NSAttributedString(string: " \(a)  "))
         let hand = NSTextAttachment()
         hand.image = NSImage(systemSymbolName: "hand.raised.fill", accessibilityDescription: "Needs input")
@@ -737,7 +892,23 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         else { openPinned() }
     }
 
+    // No accessibility permissions or global keyboard listener. Uncover
+    // long application menus on demand without changing the saved style.
+    @objc private func revealMenuBar() {
+        menuRevealTask?.cancel()
+        closePanel()
+        panel.orderOut(nil)
+        menuRevealTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, let self else { return }
+            menuRevealTask = nil
+            layout()
+        }
+    }
+
     func openPinned() {
+        menuRevealTask?.cancel()
+        menuRevealTask = nil
         hoverTask?.cancel()
         pinned = true
         reveal(true)
@@ -756,6 +927,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func hover(_ inside: Bool) {
         hoverTask?.cancel()
+        if inside, topAnchor != nil, !showingMenu, NSEvent.modifierFlags.contains(.option) {
+            revealMenuBar()
+            return
+        }
         guard drag == nil, !pinned, !editingView, !showingMenu, !closing else { return }
         hoverTask = Task {
             try? await Task.sleep(for: .milliseconds(inside ? 160 : 330))
@@ -877,9 +1052,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
         }
-        let animation: Animation? = motion
-            ? .timingCurve(0.25, 0.78, 0.25, 1, duration: open ? 0.30 : 0.20)
-            : nil
+        let animation: Animation? = !motion ? nil : topAnchor != nil
+            ? .spring(duration: open ? 0.36 : 0.24, bounce: 0)
+            : .timingCurve(0.25, 0.78, 0.25, 1, duration: open ? 0.30 : 0.20)
         withAnimation(animation) {
             expanded = open
         } completion: { [weak self] in
@@ -916,12 +1091,12 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             drag = PanelDrag(start: point, frame: panel.frame, wasExpanded: expanded)
         case .leftMouseDragged, .leftMouseUp:
             guard var current = drag else { return false }
-            if let proposed = current.proposedFrame(at: point),
+            if topAnchor == nil, let proposed = current.proposedFrame(at: point),
                let display = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? panel.screen {
                 drag = current
                 NSCursor.closedHand.set()
-                placement = Placement.moved(frame: proposed, pillWidth: pillWidth,
-                                            display: display.placementID, visible: display.visibleFrame)
+                overlay.move(to: Placement.moved(frame: proposed, pillWidth: pillWidth,
+                                                 display: display.placementID, visible: display.visibleFrame))
                 layout()
             }
             if event.type == .leftMouseUp {
@@ -929,9 +1104,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 if current.moved {
                     if panel.frame.contains(point) { NSCursor.pointingHand.set() }
                     else { NSCursor.arrow.set() }
-                    if savesSettings, let placement, let data = try? JSONEncoder().encode(placement) {
-                        UserDefaults.standard.set(data, forKey: "placement")
-                    }
+                    saveOverlay()
                     layout()
                     if !panel.frame.contains(point) { hover(false) }
                 } else if current.wasExpanded { togglePin() }
@@ -943,26 +1116,37 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func layout(prepare: Bool = false) {
-        guard preferences == nil else { panel.orderOut(nil); return }
+        guard preferences == nil, menuRevealTask == nil else { panel.orderOut(nil); return }
         let dashboard = prepare || expanded || closing
-        let screens = NSScreen.screens
-        let preferred = placement.flatMap { saved in screens.first { $0.placementID == saved.display } }
-        guard dashboard || drag != nil || (snapshot.hasActivity && !menuOnly),
-              let visible = (preferred ?? screens.first)?.visibleFrame else {
+        let anchor = topAnchor
+        let active = snapshot.hasActivity || (style == .docked && snapshot.completed > 0)
+        guard dashboard || drag != nil || (active && !menuOnly), let display else {
             panel.orderOut(nil)
             return
         }
-        if availableHeight != visible.height { availableHeight = visible.height }
-        if !panel.isVisible || dashboardMounted != dashboard {
-            host.rootView = AnyView(PulseSurface(model: self, dashboard: dashboard))
+        let visible = display.usable
+        let height = anchor.map { min(visible.maxY, $0.center.y - $0.height) - visible.minY } ?? visible.height
+        if availableHeight != height { availableHeight = height }
+        if !panel.isVisible || dashboardMounted != dashboard || mountedAnchor != anchor {
+            panel.anchoredToEdge = anchor != nil
+            panel.level = anchor == nil ? .statusBar : NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+            panel.hasShadow = anchor == nil || dashboard
+            host.rootView = AnyView(PulseSurface(model: self, dashboard: dashboard, anchor: anchor))
             dashboardMounted = dashboard
+            mountedAnchor = anchor
         }
         host.layoutSubtreeIfNeeded()
-        let size = dashboard ? host.intrinsicContentSize : CGSize(width: pillWidth, height: 34)
-        let (pill, rect) = Placement.frames(at: preferred == nil ? nil : placement,
-                                            visible: visible, pillWidth: pillWidth, size: size)
-        let offset = CGSize(width: pill.midX - rect.midX, height: rect.maxY - pill.maxY)
-        if pillOffset != offset { pillOffset = offset }
+        let rect: CGRect
+        if let anchor {
+            rect = anchor.frame(size: host.intrinsicContentSize)
+        } else {
+            let size = dashboard ? host.intrinsicContentSize : CGSize(width: pillWidth, height: 34)
+            let frames = Placement.frames(at: overlay.positions[display.id], visible: visible,
+                                          pillWidth: pillWidth, size: size)
+            rect = frames.panel
+            let offset = CGSize(width: frames.pill.midX - rect.midX, height: rect.maxY - frames.pill.maxY)
+            if pillOffset != offset { pillOffset = offset }
+        }
         if panel.frame != rect {
             panel.setFrame(rect, display: true)
             panel.invalidateShadow()
@@ -1023,6 +1207,11 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
 
     func visit(_ row: Session, browser: Bool = false) {
         guard !demo else { return }
+        #if CHIMEBAR_DEV
+        if row.phase == .completed { markOpened(row) }
+        else { toast("Preview only · No session opened") }
+        return
+        #else
         let next = action(for: row)
         if case .codexDesktop(let url) = next, let app = codexApplication {
             // Target the registered Codex app explicitly. No shell, commands or prompt text.
@@ -1045,6 +1234,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         } else {
             showConnections(for: row, machines: next == .configureSSH)
         }
+        #endif
     }
 
     @objc func showMachineSetup() { showConnections(for: nil, machines: true) }
@@ -1075,6 +1265,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             item.tag = action.rawValue
             item.representedObject = row
         }
+        #if !CHIMEBAR_DEV
         let next = action(for: row)
         if case .codexDesktop = next {
             add("Open in Codex", .app)
@@ -1096,6 +1287,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         if row.deviceID != nil || row.source == .claude || next == .terminal || next == .options {
             add("Connection Options…", .options)
         }
+        #endif
         if row.phase == .completed { add("Mark as Seen", .seen) }
         add(row.key.hasPrefix("pid-") ? "Copy Process ID" : "Copy Session ID", .id)
         return menu
@@ -1184,6 +1376,14 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             item.target = self
             item.state = checked ? .on : .off
         }
+        #if CHIMEBAR_DEV
+        add("Simulate Notch", #selector(toggleSimulator), checked: simulateNotch)
+        add("Reset & Restart…", #selector(devReset))
+        add("Empty", #selector(devEmpty), checked: profile == .empty)
+        add("Load Example Data", #selector(devExamples), checked: profile == .examples)
+        add("Use Real Agents", #selector(devReal), checked: profile == .live)
+        menu.addItem(.separator())
+        #endif
         if snapshot.completed > 0 {
             add("✓  Completed (\(snapshot.completed))")
             menu.items.last?.submenu = completionMenu()
@@ -1195,7 +1395,12 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             menu.addItem(.separator())
         }
         add("Menu Bar Only", #selector(toggleOverlay), checked: menuOnly)
-        add("Reset Position", #selector(resetPosition))
+        if !menuOnly {
+            if style == .pill { add("Use Docked", #selector(useDocked)) }
+            else { add("Use Floating Pill", #selector(usePill)) }
+            if topAnchor != nil { add("Reveal Menu Bar for 10 Seconds", #selector(revealMenuBar)) }
+        }
+        if topAnchor == nil && !menuOnly { add("Reset Position", #selector(resetPosition)) }
         menu.addItem(.separator())
         if demo { add("Demo · Example data only") }
         else {
@@ -1242,7 +1447,11 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         menu.addItem(.separator())
         if !demo { add("Getting Started…", #selector(showWelcome)) }
         if softwareUpdates.available { add("Check for Updates…", #selector(checkForUpdates)) }
+        #if CHIMEBAR_DEV
+        add("Quit Chimebar Dev", #selector(quit))
+        #else
         add("Quit Chimebar", #selector(quit))
+        #endif
         present(menu)
     }
 
@@ -1282,23 +1491,55 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    private func saveOverlay() {
+        if savesSettings, let data = try? JSONEncoder().encode(overlay) {
+            UserDefaults.standard.set(data, forKey: "overlaySettings")
+        }
+    }
+
+    func chooseDisplay(_ id: String?) {
+        overlay.preferred = id
+        saveOverlay()
+        layout()
+    }
+
+    func chooseStyle(_ next: OverlayStyle) {
+        guard let display else { return }
+        overlay.set(next, on: display.id)
+        saveOverlay()
+        closePanel()
+        layout()
+    }
+
+    @objc private func useDocked() { chooseStyle(.docked) }
+    @objc private func usePill() { chooseStyle(.pill) }
+
     @objc func toggleOverlay() {
-        menuOnly.toggle()
-        if savesSettings { UserDefaults.standard.set(menuOnly, forKey: "menuOnly") }
+        guard let display else { return }
+        overlay.toggleMenu(on: display.id)
+        saveOverlay()
         closePanel()
         layout()
     }
     @objc func resetPosition() {
-        placement = nil
-        if savesSettings { UserDefaults.standard.removeObject(forKey: "placement") }
+        if let display { overlay.positions.removeValue(forKey: display.id) }
+        saveOverlay()
         layout()
     }
     @objc private func changeBanners(_ sender: NSMenuItem) {
         if let mode = CompletionBanners(rawValue: sender.tag) { setBanners(mode) }
     }
 
+    private var canConfigureNotifications: Bool {
+        #if CHIMEBAR_DEV
+        true
+        #else
+        notificationCenter != nil && !requestingAlerts
+        #endif
+    }
+
     func setBanners(_ mode: CompletionBanners) {
-        guard notificationCenter != nil, !requestingAlerts else { return }
+        guard canConfigureNotifications else { return }
         if mode != .off {
             completionStyle = mode
             UserDefaults.standard.set(mode.rawValue, forKey: "completionStyle")
@@ -1310,7 +1551,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc func toggleAlerts() {
-        guard notificationCenter != nil, !requestingAlerts else { return }
+        guard canConfigureNotifications else { return }
         // Older versions derived completion banners from the alerts preference.
         UserDefaults.standard.set(bannerMode.rawValue, forKey: "completionBanners")
         alerts.toggle()
@@ -1320,6 +1561,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func enableNotifications() {
+        #if CHIMEBAR_DEV
+        notificationAccess = .allowed(banners: true, sounds: true)
+        notificationFeedback = "Dev simulates notification permission. No system alerts will be sent."
+        #else
         guard let notificationCenter, !requestingAlerts else { return }
         permissionCheck?.cancel()
         requestingAlerts = true
@@ -1336,6 +1581,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 presentPreferences(.settings(.alerts))
             }
         }
+        #endif
     }
 
     func openNotificationSettings() {
@@ -1360,6 +1606,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
 
     func testNotification(_ event: AlertEvent) {
         guard event == .attention ? alerts : bannerMode != .off else { return }
+        #if CHIMEBAR_DEV
+        previewTone(event)
+        notificationFeedback = "Simulated test · " + event.title + " · " + tone(for: event).title
+        #else
         stopPreview()
         guard let notificationCenter, !requestingAlerts else { return }
         let selection = tone(for: event)
@@ -1386,6 +1636,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 notificationFeedback = "Couldn’t send the test. Check notification settings."
             }
         }
+        #endif
     }
 
     private func deliver(_ request: UNNotificationRequest?, for row: Session) {
@@ -1531,11 +1782,60 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         toggleOverlay()
         guard !panel.isVisible else { return false }
         toggleOverlay()
-        placement = Placement(display: "missing-display", horizontal: 0, vertical: 0.8)
+        overlay.preferred = "missing-display"
         layout()
         let fallback = panel.frame == initial
         resetPosition()
         return fallback && panel.isVisible && !NSApp.isActive
+    }
+
+    private func verifyTopEdge(docked: Bool) async -> Bool {
+        guard let display else { return false }
+        #if CHIMEBAR_DEV
+        simulateNotch = !docked
+        #endif
+        overlay.set(.docked, on: display.id)
+        let name = docked ? "docked" : "notch"
+        snapshot = .dashboardDemo()
+        updateStatus()
+        layout()
+        guard let anchor = topAnchor, anchor.isFlat == docked, anchor.center.y == display.frame.maxY else { return false }
+        let compact = panel.frame
+        print("\(name) compact \(compact)")
+        guard panel.isVisible, compact.height == anchor.height,
+              abs(compact.midX - anchor.center.x) <= 0.5, compact.maxY == anchor.center.y,
+              compact.width == anchor.compactWidth(snapshot, failure: false, waiting: false) else { return false }
+        captureDemo("--capture-\(name)")
+        setHoverState(true)
+        try? await Task.sleep(for: .milliseconds(500))
+        print("\(name) expanded \(panel.frame)")
+        guard expanded, !pinned, panel.frame.contains(compact), panel.frame.width >= 392,
+              panel.frame.maxY == compact.maxY, panel.frame.height > 200,
+              !panel.canBecomeKey, !NSApp.isActive else { return false }
+        captureDemo("--capture-\(name)-open")
+        openPinned()
+        setHoverState(false)
+        guard expanded, pinned else { return false }
+        closePanel()
+        try? await Task.sleep(for: .milliseconds(380))
+        guard panel.frame == compact, !expanded else { return false }
+        snapshot.rows.removeAll { $0.phase != .completed }
+        layout()
+        guard panel.isVisible else { return false }
+        snapshot = Snapshot()
+        layout()
+        guard !panel.isVisible else { return false }
+        snapshot = .dashboardDemo()
+        toggleOverlay()
+        guard menuOnly, !panel.isVisible else { return false }
+        toggleOverlay()
+        guard panel.frame == compact, panel.isVisible else { return false }
+        #if CHIMEBAR_DEV
+        simulateNotch = false
+        #endif
+        overlay.set(.pill, on: display.id)
+        layout()
+        return panel.frame.height == 34 && topAnchor == nil && panel.frame.width == pillWidth
     }
 
     private func captureDemo(_ flag: String) {
@@ -1557,13 +1857,17 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             try? await Task.sleep(for: .milliseconds(410))
             layout()
             let dashboardSize = panel.frame.size
+            @MainActor func check(_ passed: Bool, _ line: Int = #line) -> Bool {
+                if !passed { print("Smoke assertion failed at line \(line), panel \(panel.frame)") }
+                return passed
+            }
             var ok = panel.isVisible && dashboardSize.width == 392 && dashboardSize.height > 120
                 && !panel.canBecomeKey && !NSApp.isActive && status.button != nil
             captureDemo("--capture")
             let targets = cursorTargets(in: host)
-            ok = ok && targets.count >= 4 && targets.allSatisfy { $0.visibleRect.height <= 54 }
+            ok = check(targets.count >= 4 && targets.allSatisfy { $0.visibleRect.height <= 54 }) && ok
             if !demo && !snapshot.rows.isEmpty {
-                ok = ok && targets.contains { $0.bounds.height == 48 }
+                ok = check(targets.contains { $0.bounds.height == 48 }) && ok
             }
             if demo {
                 let anchor = panel.frame.maxY
@@ -1589,38 +1893,38 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                     updateStatus()
                     layout()
                     print("Completion badge and shortcut: \(shown && cleared ? "PASS" : "FAIL")")
-                    ok = ok && shown && cleared
+                    ok = check(shown && cleared) && ok
                 } else { ok = false }
                 let recent = SessionSection.ID([.machine(nil), .status(.recent)])
                 let local = SessionSection.ID([.machine(nil)])
                 toggleSection(recent)
                 try? await Task.sleep(for: .milliseconds(120))
                 let foldedSize = panel.frame.size
-                ok = ok && foldedSize.height == dashboardSize.height - 48 && panel.frame.maxY == anchor
+                ok = check(foldedSize.height == dashboardSize.height - 48 && panel.frame.maxY == anchor) && ok
                 toggleSection(local)
                 try? await Task.sleep(for: .milliseconds(120))
-                ok = ok && panel.frame.height == foldedSize.height - 92 && panel.frame.maxY == anchor
+                ok = check(panel.frame.height == foldedSize.height - 92 && panel.frame.maxY == anchor) && ok
                 toggleSection(local)
                 try? await Task.sleep(for: .milliseconds(120))
-                ok = ok && panel.frame.size == foldedSize
+                ok = check(panel.frame.size == foldedSize) && ok
                 toggleSection(recent)
                 toggleViewEditor()
                 try? await Task.sleep(for: .milliseconds(120))
                 captureDemo("--capture-editor")
-                ok = ok && editingView && panel.frame.height > dashboardSize.height
+                ok = check(editingView && panel.frame.height > dashboardSize.height) && ok
                 let editorOK = await verifyEditor()
                 print("Reorder and add grouping: \(editorOK ? "PASS" : "FAIL")")
-                ok = ok && editorOK
+                ok = check(editorOK) && ok
                 for mode in [SessionGrouping([.project, .machine]), SessionGrouping([.source]),
                              SessionGrouping(), SessionGrouping([.status, .project, .machine, .source]),
                              SessionGrouping([.machine, .status])] {
                     editView { $0 = mode }
                     try? await Task.sleep(for: .milliseconds(80))
-                    ok = ok && grouping == mode && panel.frame.width == 392 && panel.frame.maxY == anchor
+                    ok = check(grouping == mode && panel.frame.width == 392 && panel.frame.maxY == anchor) && ok
                 }
                 toggleViewEditor()
                 try? await Task.sleep(for: .milliseconds(120))
-                ok = ok && panel.frame.size == dashboardSize
+                ok = check(panel.frame.size == dashboardSize) && ok
 
                 // A new request must reveal its own machine and status while
                 // preserving a fold on the other device.
@@ -1631,9 +1935,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 toggleSection(attention)
                 toggleSection(.init([.machine(remote)]))
                 snapshot = example
-                ok = ok && collapsed.count == 3
+                ok = check(collapsed.count == 3) && ok
                 snapshot.rows[2].phase = .input
-                ok = ok && collapsed == [recent]
+                ok = check(collapsed == [recent]) && ok
                 toggleSection(recent)
                 snapshot = example
                 for index in 1...12 {
@@ -1642,20 +1946,20 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 }
                 layout()
                 try? await Task.sleep(for: .milliseconds(100))
-                ok = ok && panel.frame.height <= 556 && panel.frame.maxY == anchor
+                ok = check(panel.frame.height <= 556 && panel.frame.maxY == anchor) && ok
                 snapshot = example
                 layout()
                 try? await Task.sleep(for: .milliseconds(100))
-                ok = ok && panel.frame.size == dashboardSize
+                ok = check(panel.frame.size == dashboardSize) && ok
             }
             closePanel()
             try? await Task.sleep(for: .milliseconds(310))
             layout()
             if snapshot.hasActivity && !menuOnly {
                 let pillTargets = cursorTargets(in: host)
-                ok = ok && panel.isVisible && panel.frame.height == 34 && pillTargets.count == 1
+                ok = check(panel.isVisible && panel.frame.height == 34 && pillTargets.count == 1) && ok
             } else { ok = ok && !panel.isVisible }
-            ok = ok && activeBefore == NSWorkspace.shared.frontmostApplication?.processIdentifier
+            ok = check(activeBefore == NSWorkspace.shared.frontmostApplication?.processIdentifier) && ok
             print("Chimebar: projects=\(snapshot.projects) running=\(snapshot.running) input=\(snapshot.input) recent=\(snapshot.rows.filter { !$0.phase.ongoing }.count) nativeLinks=\(snapshot.rows.filter { $0.link != nil }.count)")
             let runningT3 = snapshot.rows.filter { $0.source == .t3 && $0.phase == .working }
             let timed = runningT3.filter { $0.duration(now: Date()) != nil }
@@ -1677,10 +1981,10 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             if panel.isVisible {
                 setHoverState(true)
                 try? await Task.sleep(for: .milliseconds(380))
-                ok = ok && !pinned && panel.frame.size == dashboardSize
+                ok = check(!pinned && panel.frame.size == dashboardSize) && ok
                 setHoverState(false)
                 try? await Task.sleep(for: .milliseconds(300))
-                ok = ok && panel.frame.height == 34
+                ok = check(panel.frame.height == 34) && ok
                 if demo {
                     // Reversing during the opening animation must not leave an
                     // invisible dashboard-sized window over the user's editor.
@@ -1688,22 +1992,30 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                     try? await Task.sleep(for: .milliseconds(90))
                     setHoverState(false)
                     try? await Task.sleep(for: .milliseconds(380))
-                    ok = ok && !expanded && !closing && panel.frame.height == 34
+                    ok = check(!expanded && !closing && panel.frame.height == 34) && ok
                     let positioned = await verifyPlacement()
                     print("Dragging and menu bar only: \(positioned ? "PASS" : "FAIL")")
-                    ok = ok && positioned
+                    ok = check(positioned) && ok
+                    let docked = await verifyTopEdge(docked: true)
+                    print("Docked: \(docked ? "PASS" : "FAIL")")
+                    ok = check(docked) && ok
+                    #if CHIMEBAR_DEV
+                    let anchored = await verifyTopEdge(docked: false)
+                    print("Notch: \(anchored ? "PASS" : "FAIL")")
+                    ok = check(anchored) && ok
+                    #endif
                 }
             }
             snapshot = Snapshot()
             updateStatus()
             layout()
-            ok = ok && !panel.isVisible && status.button?.attributedTitle.string.contains("✓ 0") == true
+            ok = check(!panel.isVisible && status.button?.attributedTitle.string.contains("✓ 0") == true) && ok
             statusClicked()
             try? await Task.sleep(for: .milliseconds(380))
-            ok = ok && panel.isVisible && pinned && panel.frame.height > 200
+            ok = check(panel.isVisible && pinned && panel.frame.height > 200) && ok
             statusClicked()
             try? await Task.sleep(for: .milliseconds(300))
-            ok = ok && !panel.isVisible && !NSApp.isActive && connected
+            ok = check(!panel.isVisible && !NSApp.isActive && connected) && ok
             print(ok ? "PASS" : "FAIL")
             exit(ok ? 0 : 1)
         }

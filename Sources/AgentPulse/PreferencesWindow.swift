@@ -6,7 +6,7 @@ import SwiftUI
 enum FirstRun {
     static func shouldShow(in defaults: UserDefaults, paired: Bool) -> Bool {
         // Existing installations may predate the welcome window.
-        let keys = ["setupDismissed", "deviceID", "dashboardView", "grouping", "menuOnly", "placement",
+        let keys = ["setupDismissed", "deviceID", "dashboardView", "grouping", "menuOnly", "placement", "overlaySettings",
                     "completionBanners", "alerts"]
         return !paired && !keys.contains { defaults.object(forKey: $0) != nil }
     }
@@ -114,7 +114,11 @@ final class PreferencesWindow: NSObject, NSWindowDelegate, ObservableObject {
     init(controller: Controller, page: PreferencesPage, login: LoginItem? = nil) {
         self.page = page
         self.controller = controller
+        #if CHIMEBAR_DEV
+        self.login = login ?? DevProfile.loginItem()
+        #else
         self.login = login ?? LoginItem()
+        #endif
         super.init()
         window.delegate = self
         window.isReleasedWhenClosed = false
@@ -164,7 +168,17 @@ final class PreferencesWindow: NSObject, NSWindowDelegate, ObservableObject {
         window.close()
     }
 
+    #if CHIMEBAR_DEV
+    func windowDidResignKey(_ notification: Notification) {
+        window.level = .normal
+    }
+    #endif
+
     func windowDidBecomeKey(_ notification: Notification) {
+        #if CHIMEBAR_DEV
+        // The regular app may have a pinned panel on the same screen during testing.
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
+        #endif
         login.refresh()
         controller?.checkNotificationSettings()
     }

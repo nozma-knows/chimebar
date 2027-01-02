@@ -110,44 +110,65 @@ struct SetupPreview: View {
 struct DisplayChoice: View {
     @ObservedObject var controller: Controller
 
-    private func option(_ menu: Bool) -> some View {
-        let selected = controller.menuOnly == menu
+    private func option(_ style: OverlayStyle, _ title: String) -> some View {
+        let hasCamera = controller.housing != nil
+        let selected = controller.style == style
         return Button {
-            if !selected { controller.toggleOverlay() }
+            if controller.style != style { controller.chooseStyle(style) }
         } label: {
             VStack(spacing: 8) {
                 ZStack(alignment: .top) {
                     BrandBackdrop()
                     HStack(spacing: 6) {
                         Spacer()
-                        AgentMark().frame(width: 11, height: 10)
-                        Text("2")
-                        Image(systemName: "hand.raised.fill")
-                        Text("1")
-                        Image(systemName: "checkmark")
-                        Text("1")
-                        Image(systemName: "wifi")
-                        Image(systemName: "battery.75percent")
+                        if style == .menu {
+                            AgentMark().frame(width: 11, height: 10)
+                            Text("2")
+                            Image(systemName: "hand.raised.fill")
+                            Text("1")
+                            Image(systemName: "checkmark")
+                            Text("1")
+                        }
+                        if style != .docked {
+                            Image(systemName: "wifi")
+                            Image(systemName: "battery.75percent")
+                        }
                     }
                     .font(.system(size: 9, weight: .medium)).padding(.horizontal, 8)
                     .frame(height: 16).background(Color.pulseInk.opacity(0.74))
-                    if !menu {
-                        HStack(spacing: 6) {
-                            PulseMark(onDarkSurface: true).scaleEffect(0.65).frame(width: 14)
+                    if style == .docked && hasCamera {
+                        HStack(spacing: 3) {
+                            PulseMark(onDarkSurface: true).scaleEffect(0.50).frame(width: 12, height: 12)
+                            Text("2")
+                            Spacer()
+                            Image(systemName: "hand.raised.fill").foregroundStyle(Color.amberPulse)
+                            Text("1")
+                        }.font(.system(size: 9, weight: .semibold))
+                            .padding(.horizontal, 12).frame(width: 100, height: 17)
+                            .background(.black, in: NotchOutline(progress: 0, compactWidth: 100, barHeight: 17))
+                    } else if style == .pill || style == .docked {
+                        let docked = style == .docked
+                        HStack(spacing: 4) {
+                            PulseMark(onDarkSurface: true).scaleEffect(0.56).frame(width: 12)
                             Text("2")
                             Image(systemName: "hand.raised.fill").foregroundStyle(Color.amberPulse)
                             Text("1")
                             Image(systemName: "checkmark").foregroundStyle(Color.mintPulse)
                             Text("1")
-                        }.font(.system(size: 10, weight: .semibold)).padding(.horizontal, 11)
-                            .frame(height: 22).background(.black.opacity(0.86), in: Capsule()).padding(.top, 20)
+                        }.font(.system(size: 9, weight: .semibold))
+                            .frame(width: docked ? 100 : 88, height: 19)
+                            .background {
+                                if docked { NotchOutline(progress: 0, compactWidth: 100, barHeight: 19).fill(.black) }
+                                else { Capsule().fill(.black.opacity(0.86)) }
+                            }
+                            .padding(.top, docked ? 0 : 22)
                     }
                 }.foregroundStyle(.white).clipShape(RoundedRectangle(cornerRadius: 7)).frame(height: 60)
                     .accessibilityHidden(true)
-                HStack {
+                HStack(spacing: 5) {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(selected ? Color.pulseAccent : .secondary)
-                    Text(menu ? "Menu bar only" : "Floating pill").fontWeight(.semibold)
+                    Text(title).fontWeight(.semibold).lineLimit(1)
                 }
             }
             .padding(7).padding(.bottom, 2)
@@ -156,10 +177,38 @@ struct DisplayChoice: View {
                                                                      lineWidth: selected ? 1.5 : 1))
             .contentShape(Rectangle())
         }.buttonStyle(PressFeedback()).clickable().accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityIdentifier("overlay." + style.rawValue)
     }
 
     var body: some View {
-        HStack(spacing: 12) { option(false); option(true) }
+        VStack(spacing: 10) {
+            HStack {
+                Text("Display").fontWeight(.medium)
+                Menu {
+                    Button("Follow main display") { controller.chooseDisplay(nil) }
+                    Divider()
+                    ForEach(controller.screens) { display in
+                        Button(display.name) { controller.chooseDisplay(display.id) }
+                    }
+                } label: {
+                    Label(controller.overlay.preferred == nil ? "Follow main display" :
+                          controller.display?.name ?? "Main display", systemImage: "display")
+                        .lineLimit(1)
+                }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 10) {
+                option(.docked, "Docked")
+                option(.pill, "Floating pill")
+                option(.menu, "Menu bar only")
+            }
+            if controller.style == .docked {
+                Text(controller.topAnchor == nil
+                     ? "Using a floating pill to keep the menu bar clear on this display."
+                     : "Hold Option and move over Chimebar to reveal the menu bar for 10 seconds.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 }
 

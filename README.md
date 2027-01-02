@@ -24,7 +24,7 @@ open -g dist/Chimebar.app
 This produces a locally signed universal app. Quit any existing copy before replacing it. Local builds use manual updates. For a preview with sample data, quit the live app and run `open -g dist/Chimebar.app --args --demo`. Demo mode skips account connection, agent discovery, external navigation and alerts.
 
 1. Open Chimebar. If a session is already visible, choose **Open Dashboard** to jump straight in. Otherwise, try the example. Watch the three counts change as a task runs, requests input and finishes. The example stays in the guide.
-2. Choose **Check My Apps** to review local tools, or **More agents** inside Sources to connect an optional tool. Start a task in any one supported tool. Choose the floating pill or menu bar only. Preview a sound with the play button. To test a banner, turn on an alert, allow notifications and select **Send test**. Local monitoring needs no sign-in.
+2. Choose **Check My Apps** to review local tools, or **More agents** inside Sources to connect an optional tool. Start a task in any one supported tool. Keep the automatic layout or choose a different style under **Settings → General**. Preview a sound with the play button. To test a banner, turn on an alert, allow notifications and select **Send test**. Local monitoring needs no sign-in.
 3. Click the menu bar logo to see the dashboard. Right-click for settings. Use **Display** to stack groups such as machine, project and status. The checkmark counts unseen completions from the last 15 minutes. Open a completed thread or right-click its row and choose **Mark as Seen** to clear that finish on this Mac. New turns on the same thread still appear.
 4. Click a session to return to it. Support varies by provider. A remote link still requires access to the original workspace.
 
@@ -61,7 +61,7 @@ A local signature can test the sandbox and UI. Store distribution requires a mat
 
 ## Dashboard and alerts
 
-The mark in the menu bar, pill and dashboard follows the combined activity on all connected machines. The waveform moves continuously while any session is running. Input requests and failures show a bell. If another session is running, the bell turns into a moving waveform that stays amber on the dashboard and pill until the request or failure clears. When only recent results remain, a successful completion shows a checkmark. Otherwise the mark returns to three chimes. Animation pauses when displays sleep or Reduce Motion is enabled. The menu bar stays monochrome.
+The mark in the menu bar, overlay and dashboard follows the combined activity on all connected machines. The waveform moves continuously while any session is running. Input requests and failures show a bell. If another session is running, the bell turns into a moving waveform that stays amber on the dashboard and pill until the request or failure clears. When only recent results remain, a successful completion shows a checkmark. Otherwise the mark returns to three chimes. Animation pauses when displays sleep or Reduce Motion is enabled. The menu bar stays monochrome.
 
 In **Settings → Connections → Saved chats**, paste a private ChatGPT or Claude Code link and give it a name. Press Return in the URL field to move to the name, then Return again to save. The **Paste** button reads the clipboard only when clicked. Sharing starts off.
 
@@ -112,3 +112,32 @@ See [Contributing](CONTRIBUTING.md) for guidance on adding a provider or reporti
 ## License
 
 The Chimebar Mac app and portable collector are licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. The hosted service and its server implementation are separate. Third-party components retain their own licenses.
+
+## Display modes in 1.3.0
+
+In **Settings → General**, choose **Follow main display** or select a screen. Chimebar shows one overlay and remembers each display’s style. If a selected display disconnects, Chimebar uses the main screen until it reconnects.
+
+- **Docked** (default) attaches to the top center of the screen. On a MacBook with a notch, the counts sit on either side of the camera. Flat displays use a compact bar with no gap. Hover to peek or click to pin the dashboard.
+- **Floating pill** lets you drag the overlay anywhere. Chimebar remembers its position.
+- **Menu bar only** hides the overlay. Click the menu bar item to open the dashboard.
+
+Docked keeps space for menus at both ends. On narrow screens, or if Chimebar detects an overlap with its own status item, it temporarily uses a floating pill. Chimebar cannot detect every app’s menu layout. To reach a covered item, hold Option as you move onto the bar or right-click and choose **Reveal Menu Bar for 10 Seconds**. Click the menu bar icon to reopen sooner.
+
+Existing floating positions and menu bar preferences are preserved. Choose **Docked** to restore the default on the selected display.
+
+## Test onboarding with Chimebar Dev
+
+Run these commands from the project root with Xcode installed. Quit just the Dev copy before rebuilding it.
+
+```sh
+./scripts/build.sh --dev
+open "dist/dev/Chimebar Dev.app"
+```
+
+To try Docked with sample sessions, quit Dev and run `open "dist/dev/Chimebar Dev.app" --args --preview-docked`. For the camera layout, quit Dev and change the last argument to `--preview-notch`. On a flat screen the simulator places a camera gap at the physical top edge. You can also toggle **Notch** in the Dev toolbar and choose **Load Example Data**, then close Settings. Use **Simulate Notch** in the Dev right-click menu to turn simulation off.
+
+The **Dev** menu bar item can run alongside Chimebar. Use the toolbar in Getting Started or Settings, or right-click Dev. **Empty** shows the app with no sources. **Load Example Data** adds sample sessions across two Macs. **Use Real Agents** monitors local tools until you change modes. Only **Reset & Restart** clears Dev preferences and imported sounds and opens the first step again. It asks before clearing anything.
+
+Dev uses its own bundle ID and storage. Sign-in, sync, updates and session launches are disabled. Login items, hook changes and notifications are simulated. Sound previews are audible. Use the signed release on a clean Mac to check installer, permissions and cloud behavior.
+
+With Dev built, run `./scripts/test-dev.sh` to run the macOS UI test in a separate disposable copy. Add `--with-t3` to include real detection on a Mac with at least one local T3 project. Xcode may ask for UI testing permission. Leave the desktop free while the test runs.

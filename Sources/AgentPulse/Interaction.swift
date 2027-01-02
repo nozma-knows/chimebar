@@ -35,7 +35,7 @@ struct PanelOutline: Shape {
 }
 
 // Separate the fades so the compact counts never overlap the header text.
-private struct RevealContent: AnimatableModifier {
+struct RevealContent: AnimatableModifier {
     var progress: CGFloat
     let dashboard: Bool
     var animatableData: CGFloat {
@@ -53,13 +53,22 @@ private struct RevealContent: AnimatableModifier {
 struct PulseSurface: View {
     @ObservedObject var model: Controller
     let dashboard: Bool
+    let anchor: TopAnchor?
     @Environment(\.accessibilityReduceTransparency) private var opaque
 
     var body: some View {
+        if let anchor {
+            TopEdgeSurface(model: model, anchor: anchor, dashboard: dashboard)
+        } else {
+            floating
+        }
+    }
+
+    private var floating: some View {
         let open = model.expanded
         let offset = dashboard ? model.pillOffset : .zero
         let outline = PanelOutline(progress: open ? 1 : 0, pillWidth: model.pillWidth, originOffset: offset)
-        ZStack(alignment: .top) {
+        return ZStack(alignment: .top) {
             if dashboard {
                 Dashboard(model: model)
                     .modifier(RevealContent(progress: open ? 1 : 0, dashboard: true))

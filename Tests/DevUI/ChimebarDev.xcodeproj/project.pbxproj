@@ -1,0 +1,78 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		DF0000000000000000000001 = {
+			isa = PBXProject;
+			buildConfigurationList = DF0000000000000000000002;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = DF0000000000000000000003;
+			productRefGroup = DF0000000000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (DF0000000000000000000005);
+		};
+		DF0000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (DF0000000000000000000006);
+			defaultConfigurationName = Debug;
+		};
+		DF0000000000000000000003 = {
+			isa = PBXGroup;
+			children = (DF0000000000000000000007, DF0000000000000000000004);
+			sourceTree = "<group>";
+		};
+		DF0000000000000000000004 = {
+			isa = PBXGroup;
+			name = Products;
+			children = (DF0000000000000000000008);
+			sourceTree = "<group>";
+		};
+		DF0000000000000000000005 = {
+			isa = PBXNativeTarget;
+			name = ChimebarDevUI;
+			productName = ChimebarDevUI;
+			productType = "com.apple.product-type.bundle.ui-testing";
+			productReference = DF0000000000000000000008;
+			buildConfigurationList = DF0000000000000000000009;
+			buildPhases = (DF000000000000000000000A);
+			dependencies = ();
+			buildRules = ();
+		};
+		DF0000000000000000000006 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = macosx;
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SWIFT_VERSION = 5.0;
+				CODE_SIGN_IDENTITY = "-";
+				ONLY_ACTIVE_ARCH = YES;
+			};
+			name = Debug;
+		};
+		DF0000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingTests.swift; sourceTree = "<group>"; };
+		DF0000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = ChimebarDevUI.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF0000000000000000000009 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (DF000000000000000000000B);
+			defaultConfigurationName = Debug;
+		};
+		DF000000000000000000000A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (DF000000000000000000000C); runOnlyForDeploymentPostprocessing = 0; };
+		DF000000000000000000000B = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = local.chimebar.tests.onboarding;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		DF000000000000000000000C = {isa = PBXBuildFile; fileRef = DF0000000000000000000007; };
+	};
+	rootObject = DF0000000000000000000001;
+}

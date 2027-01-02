@@ -3,7 +3,9 @@ import PulseCore
 
 enum PairingFile {
     // Retain the original application support paths across the Chimebar rename.
-    #if BILLING_SANDBOX
+    #if CHIMEBAR_DEV
+    private static let directory = DevProfile.storage
+    #elseif BILLING_SANDBOX
     private static let directory = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/AgentPulse Billing Sandbox")
     #else

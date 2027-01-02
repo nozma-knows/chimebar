@@ -19,23 +19,76 @@ enum Distribution {
         path.hasSuffix(".app") && (readOnly || path.contains("/AppTranslocation/"))
     }
 
-    @MainActor static func runningFromImage() -> Bool {
-        let app = Bundle.main.bundleURL
+    static func needsInstall(at app: URL) -> Bool {
         let readOnly = (try? app.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true
         return needsInstall(path: app.path, readOnly: readOnly)
     }
 
-    @MainActor static func showInstallInstructions() {
-        let alert = NSAlert()
-        alert.messageText = "Install Chimebar in Applications"
-        alert.informativeText = "Drag Chimebar into the Applications folder, then open it from there. This lets Chimebar update and launch at login."
-        alert.addButton(withTitle: "Open Applications")
-        alert.addButton(withTitle: "Quit")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications", isDirectory: true))
+    #if !APP_STORE
+    // Stage on the same volume so Finder never sees a partial app. A second
+    // installer or a concurrent drag into Applications must never be overwritten.
+    static func install(_ source: URL, at destination: URL) throws {
+        let files = FileManager.default
+        let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                    appropriateFor: destination.deletingLastPathComponent(), create: true)
+        defer { try? files.removeItem(at: staging) }
+        let copy = staging.appendingPathComponent("Chimebar.app")
+        try files.copyItem(at: source, to: copy)
+        guard renamex_np(copy.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
     }
+
+    @MainActor static func offerInstallation() async {
+        let destination = URL(fileURLWithPath: "/Applications/Chimebar.app", isDirectory: true)
+        let workspace = NSWorkspace.shared
+        func confirm(_ title: String, _ detail: String, action: String) -> Bool {
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = title
+            alert.informativeText = detail
+            alert.addButton(withTitle: action)
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            return alert.runModal() == .alertFirstButtonReturn
+        }
+
+        if FileManager.default.fileExists(atPath: destination.path) {
+            let direct = Bundle(url: destination)?.object(forInfoDictionaryKey: "SUFeedURL") != nil
+            let detail = direct
+                ? "Open Chimebar from Applications. To update it, right-click its menu bar icon and choose Check for Updates…"
+                : "There’s already a copy in Applications. You can review it in Finder. Nothing has been replaced."
+            if confirm("Chimebar is already in Applications", detail, action: "Show in Finder") {
+                workspace.activateFileViewerSelecting([destination])
+            }
+            return
+        }
+
+        guard confirm("Install Chimebar?", "Chimebar will copy itself to Applications and open in your menu bar.",
+                      action: "Install & Open") else { return }
+        do {
+            let source = Bundle.main.bundleURL
+            try await Task.detached { try install(source, at: destination) }.value
+        } catch {
+            if confirm("Couldn’t install Chimebar", "Drag Chimebar to Applications in Finder. Your Mac may ask for an administrator password.",
+                       action: "Open Applications") {
+                workspace.open(destination.deletingLastPathComponent())
+            }
+            return
+        }
+
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        do {
+            _ = try await workspace.openApplication(at: destination, configuration: configuration)
+        } catch {
+            if confirm("Chimebar was installed", "Open Chimebar from Applications to finish setup.",
+                       action: "Show in Finder") {
+                workspace.activateFileViewerSelecting([destination])
+            }
+        }
+    }
+    #endif
 }
 
 @MainActor

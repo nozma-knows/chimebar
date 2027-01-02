@@ -13,6 +13,30 @@ trap cleanup EXIT
 hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg" >/dev/null
 [[ "$(readlink "$mount/Applications")" == /Applications ]]
 [[ -f "$mount/.DS_Store" && -f "$mount/.background.tiff" ]]
+# Check the packaged Finder view, including the space taken by the title bar.
+".build/dmg-tools/bin/python" - "$mount" <<'PY'
+import re, subprocess, sys
+from pathlib import Path
+from ds_store import DSStore
+
+root = Path(sys.argv[1])
+with DSStore.open(str(root / ".DS_Store"), "r") as store:
+    view = store["."]["bwsp"]
+    x, y, w, h = map(int, re.findall(r"-?\d+", view["WindowBounds"]))
+    left = store["Chimebar.app"]["Iloc"]
+    right = store["Applications"]["Iloc"]
+    icons = store["."]["icvp"]
+image = subprocess.check_output(["sips", "-g", "pixelWidth", "-g", "pixelHeight",
+                                 str(root / ".background.tiff")], text=True)
+width, height = map(int, re.findall(r"pixel(?:Width|Height): (\d+)", image))
+if w != width or h < height + 32 or view["ShowToolbar"] or view["ShowStatusBar"]:
+    raise SystemExit("Installer window clips the background or instructions")
+if (left[0] >= right[0] or left[0] + right[0] != width or left[1] != right[1]
+        or left[1] - icons["iconSize"] / 2 < 106
+        or left[1] + icons["iconSize"] / 2 + 2 * icons["textSize"] > 276):
+    raise SystemExit("Installer icons are misaligned or overlap instructions")
+print("Verified Finder window, artwork and icon placement")
+PY
 app="$mount/Chimebar.app"
 codesign --verify --deep --strict "$app"
 for sound in ChimebarChime.wav ChimebarBloom.wav; do

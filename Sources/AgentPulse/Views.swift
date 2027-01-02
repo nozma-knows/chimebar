@@ -14,7 +14,7 @@ struct CapsuleView: View {
     var body: some View {
         Button { model.openPinned() } label: {
             HStack(spacing: 10) {
-                if model.demo { Text("DEMO").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.soft) }
+                if let mode = model.modeLabel { Text(mode.uppercased()).font(.system(size: 9, weight: .bold)).foregroundStyle(Color.soft) }
                 HStack(spacing: 7) {
                     ActivityMark(motion: model.motion)
                     Text("\(model.snapshot.running)")
@@ -248,13 +248,14 @@ struct Dashboard: View {
         HStack(spacing: 3) {
             Button { model.togglePin() } label: {
                 HStack(spacing: 8) {
-                    ActivityMark(motion: model.motion)
-                    Text("Chimebar").font(.system(size: 16, weight: .semibold)).tracking(-0.5)
+                    if model.topAnchor == nil { ActivityMark(motion: model.motion) }
+                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Chimebar")
+                        .font(.system(size: 16, weight: .semibold)).tracking(-0.5)
                         .fixedSize()
                     Spacer(minLength: 0)
                 }.frame(height: 34).contentShape(Rectangle())
-            }.buttonStyle(PressFeedback()).clickable(dragHandle: true)
-                .help(model.pinned ? "Drag to move · Click to unpin" : "Drag to move · Click to pin")
+            }.buttonStyle(PressFeedback()).clickable(dragHandle: model.topAnchor == nil)
+                .help(model.topAnchor != nil ? (model.pinned ? "Click to unpin" : "Click to pin") : model.pinned ? "Drag to move · Click to unpin" : "Drag to move · Click to pin")
             Button { model.toggleViewEditor() } label: {
                 HStack(spacing: 5) {
                     Image(systemName: model.editingView ? "checkmark" : "slider.horizontal.3")
@@ -390,7 +391,7 @@ struct Dashboard: View {
             if !model.loading {
                 Text(snapshot.readySources == 0
                      ? "Connect a tool or try a sample task."
-                     : model.menuOnly ? "Start a task and look for the count in your menu bar." : "The pill appears when an agent starts work.")
+                     : model.menuOnly ? "Start a task and look for the count in your menu bar." : "Start a task to see live activity.")
                     .font(.system(size: 12)).foregroundStyle(Color.soft)
                 if !model.demo {
                     HStack(spacing: 18) {
@@ -461,6 +462,9 @@ struct Dashboard: View {
     }
 
     var footer: String {
+        #if CHIMEBAR_DEV
+        if model.profile == .examples { return "Dev · Example data only" }
+        #endif
         if model.demo { return "Example data only" }
         if model.loading { return "Refreshing…" }
         if let issue = Source.allCases.first(where: { snapshot.actionableIssues[$0] != nil }) {
