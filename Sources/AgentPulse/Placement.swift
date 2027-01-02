@@ -100,15 +100,19 @@ struct OverlayDisplay: Identifiable, Equatable {
     let name: String
     let frame: CGRect
     let visible: CGRect
-    let housing: TopAnchor?
+    var housing: TopAnchor?
     var topInset: CGFloat = 0
 
-    // The menu bar is shared. Reserve space at both ends even on auto-hide
-    // displays, so revealing the menu doesn't move a hovered dashboard.
     func dockAnchor(statusItem: CGRect? = nil) -> TopAnchor? {
-        let edge = housing ?? .docked(in: frame)
-        guard housing != nil || topInset == 0 else { return nil }
-        let halfWidth = max(208, edge.gap / 2 + 125)
+        // detect() already verified space for both wings and the dashboard.
+        // A status item can be adjacent to the camera or move when apps
+        // change. Never let its proxy frame undock a validated notch.
+        if let housing { return housing }
+        guard topInset == 0 else { return nil }
+        // Flat screens have no reserved center. Leave room for menus on
+        // either side even when the menu bar is set to auto-hide.
+        let edge = TopAnchor.docked(in: frame)
+        let halfWidth: CGFloat = 208
         let room = min(edge.center.x - frame.minX, frame.maxX - edge.center.x) - halfWidth
         guard room >= 360 else { return nil }
         // AppKit may report a proxy window for the status item. Only use

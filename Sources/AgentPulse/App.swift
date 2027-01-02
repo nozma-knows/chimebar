@@ -303,18 +303,18 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     var display: OverlayDisplay? { overlay.target(in: screens) }
     var style: OverlayStyle { display.map { overlay.style(on: $0.id) } ?? .docked }
     var menuOnly: Bool { style == .menu }
-    var housing: TopAnchor? {
-        guard let display else { return nil }
+    private var dockingDisplay: OverlayDisplay? {
         #if CHIMEBAR_DEV
-        if simulateNotch { return display.housing ?? .simulation(in: display.frame) }
+        if simulateNotch, var screen = display, screen.housing == nil {
+            screen.housing = .simulation(in: screen.frame)
+            return screen
+        }
         #endif
-        return display.housing
+        return display
     }
+    var housing: TopAnchor? { dockingDisplay?.housing }
     var topAnchor: TopAnchor? {
-        guard style == .docked, let display else { return nil }
-        #if CHIMEBAR_DEV
-        if housing?.simulated == true { return housing }
-        #endif
+        guard style == .docked, let display = dockingDisplay else { return nil }
         return display.dockAnchor(statusItem: status?.button?.window?.frame)
     }
 
@@ -1131,6 +1131,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             panel.anchoredToEdge = anchor != nil
             panel.level = anchor == nil ? .statusBar : NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
             panel.hasShadow = anchor == nil || dashboard
+            // TopEdgeSurface reserves the physical camera gap and height.
+            // Don't let SwiftUI inset both wings below the camera as well.
+            host.safeAreaRegions = anchor?.isFlat == false ? [] : .all
             host.rootView = AnyView(PulseSurface(model: self, dashboard: dashboard, anchor: anchor))
             dashboardMounted = dashboard
             mountedAnchor = anchor
@@ -1996,13 +1999,16 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                     let positioned = await verifyPlacement()
                     print("Dragging and menu bar only: \(positioned ? "PASS" : "FAIL")")
                     ok = check(positioned) && ok
-                    let docked = await verifyTopEdge(docked: true)
-                    print("Docked: \(docked ? "PASS" : "FAIL")")
+                    let flat = display?.housing == nil
+                    let docked = await verifyTopEdge(docked: flat)
+                    print("Docked (\(flat ? "flat" : "notch")): \(docked ? "PASS" : "FAIL")")
                     ok = check(docked) && ok
                     #if CHIMEBAR_DEV
-                    let anchored = await verifyTopEdge(docked: false)
-                    print("Notch: \(anchored ? "PASS" : "FAIL")")
-                    ok = check(anchored) && ok
+                    if flat {
+                        let anchored = await verifyTopEdge(docked: false)
+                        print("Simulated notch: \(anchored ? "PASS" : "FAIL")")
+                        ok = check(anchored) && ok
+                    }
                     #endif
                 }
             }

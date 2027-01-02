@@ -121,7 +121,7 @@ In **Settings → General**, choose **Follow main display** or select a screen. 
 - **Floating pill** lets you drag the overlay anywhere. Chimebar remembers its position.
 - **Menu bar only** hides the overlay. Click the menu bar item to open the dashboard.
 
-Docked keeps space for menus at both ends. On narrow screens, or if Chimebar detects an overlap with its own status item, it temporarily uses a floating pill. Chimebar cannot detect every app’s menu layout. To reach a covered item, hold Option as you move onto the bar or right-click and choose **Reveal Menu Bar for 10 Seconds**. Click the menu bar icon to reopen sooner.
+Docked stays attached around a detected MacBook notch. On flat screens, Chimebar temporarily uses a floating pill if the display is narrow or its own status item is too close to the center. Chimebar cannot detect every app’s menu layout. To reach a covered item, hold Option as you move onto the bar or right-click and choose **Reveal Menu Bar for 10 Seconds**. Click the menu bar icon to reopen sooner.
 
 Existing floating positions and menu bar preferences are preserved. Choose **Docked** to restore the default on the selected display.
 

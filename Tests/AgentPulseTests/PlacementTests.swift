@@ -105,6 +105,30 @@ final class NotchTests: XCTestCase {
         XCTAssertNil(unknown.dockAnchor())
     }
 
+    func testValidNotchStaysDockedWhenStatusItemEntersDashboardMargin() throws {
+        let camera = try XCTUnwrap(TopAnchor.detect(frame: frame, inset: 32, left: left, right: right))
+        let laptop = OverlayDisplay(id: "mac", name: "Laptop", frame: frame, visible: frame,
+                                    housing: camera, topInset: 32)
+        let width = camera.compactWidth(.dashboardDemo(), failure: false, waiting: false)
+        let compact = camera.frame(size: CGSize(width: width, height: camera.height))
+        let nearby = CGRect(x: compact.maxX + 8, y: left.minY, width: 110, height: 32)
+        XCTAssertFalse(nearby.intersects(compact))
+        XCTAssertEqual(laptop.dockAnchor(statusItem: nearby), camera)
+        let adjacent = CGRect(x: right.minX, y: right.minY, width: 110, height: 32)
+        XCTAssertEqual(laptop.dockAnchor(statusItem: adjacent), camera)
+    }
+
+    func testScaledNotchWithSpaceForCountersKeepsDockedStyle() throws {
+        let small = CGRect(x: 0, y: 0, width: 1024, height: 665)
+        let camera = try XCTUnwrap(TopAnchor.detect(frame: small, inset: 24,
+            left: CGRect(x: 0, y: 641, width: 450, height: 24),
+            right: CGRect(x: 574, y: 641, width: 450, height: 24)))
+        let laptop = OverlayDisplay(id: "mac", name: "Laptop", frame: small, visible: small,
+                                    housing: camera, topInset: 24)
+        XCTAssertEqual(laptop.dockAnchor(), camera)
+        XCTAssertTrue(small.contains(camera.frame(size: CGSize(width: 416, height: 500))))
+    }
+
     func testCrowdedMenuFallbackIsTemporaryAndDisplayLocal() throws {
         let small = CGRect(x: 0, y: 0, width: 1024, height: 768)
         XCTAssertNil(OverlayDisplay(id: "a", name: "Small", frame: small, visible: small, housing: nil).dockAnchor())
